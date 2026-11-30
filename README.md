@@ -37,7 +37,8 @@ Vùng từ bán kính 160,9 đến khoảng 270,3 mm phủ đủ các hướng q
 - So sánh hai nhánh Elbow-up và Elbow-down, loại nhánh va chạm trụ hoặc gần kỳ dị; chọn nhánh theo tổng hành trình góc hoặc công cơ học tuyệt đối.
 - So sánh quỹ đạo bậc ba và S-curve về jerk, lực và mô-men theo mô hình.
 - Xem đồ thị vị trí, vận tốc, gia tốc khớp, sai số bám và xuất dữ liệu CSV.
-- Thử dừng khẩn, camera phát hiện vật NG và mất tín hiệu kẹp.
+- Thử dừng khẩn, sản phẩm lỗi và mất tín hiệu kẹp.
+- Nhận dạng vật chữ nhật hoặc chữ L từ ảnh RGB giả lập, tính tâm X/Y, góc và màu; q4 căn hướng vật khi gắp và đặt ngay ngắn vào hai khay.
 
 ## Trình tự trình diễn
 
@@ -47,7 +48,17 @@ Vùng từ bán kính 160,9 đến khoảng 270,3 mm phủ đủ các hướng q
 4. Mở **Lập quỹ đạo**, thử một hoặc hai trụ cản và so sánh kết quả chọn nhánh.
 5. Quan sát đồ thị và thử các tình huống sự cố mô phỏng.
 
-Với cánh tay ở 100% và băng tải 0,09 m/s, các mốc danh định là chạm vật ở 1,20 s, bắt đầu nâng ở 1,50 s và nhả vật ở 4,11 s. Thời gian của các kịch bản khác phụ thuộc vào điều kiện đặt và kết quả lập quỹ đạo.
+Trong chế độ gắp cơ bản, với cánh tay ở 100% và băng tải 0,09 m/s, các mốc danh định là chạm vật ở 1,20 s, bắt đầu nâng ở 1,50 s và nhả vật ở 4,11 s. Chế độ nhận dạng có thời gian phụ thuộc vị trí, hướng vật, thiết lập tốc độ và kết quả lập quỹ đạo.
+
+## Nhận dạng ảnh và vai trò khớp q4
+
+Bản web mặc định bật **Nhận dạng và căn hướng q4**. Mỗi chu kỳ cấp một vật chữ nhật hoặc chữ L có vị trí và góc ngẫu nhiên trên băng tải. Nút **Nhận dạng & cổ tay q4** mở khu vực hiển thị ảnh và kết quả. Khi trạm sẵn sàng, dùng **Đổi lô vật** hoặc chọn hình dạng để thử trường hợp khác.
+
+Ảnh nhìn từ trên được tổng hợp thành khung RGB 240 × 200 pixel với hiệu chuẩn 0,5 mm/pixel. Thuật toán JavaScript phân vùng theo màu, tìm miền liên thông lớn nhất và tính tâm cùng mômen diện tích để ước lượng góc. Mômen bậc ba giải quyết sự đối nhau 180° của trục PCA với vật chữ L. Hình chữ nhật có hai hướng tương đương cách nhau 180°.
+
+Tâm và góc từ ảnh đi trực tiếp vào động học ngược; màu xanh chọn khay A, màu cam chọn khay B. Khớp q4 theo hướng vật khi gắp, sau đó căn vật về hướng chuẩn 0° của khay. Theo DH chuẩn, `ψ = q1 + q2 − q4`. Độ lệch gắp giữa vật và đầu kẹp được giữ nguyên khi mang vật. Bộ đếm chỉ tăng nếu sai số vị trí dưới 4 mm và sai số góc dưới 3°. Cảnh 3D hiển thị vật đặt gần nhất trong mỗi khay.
+
+Ảnh chụp trước chuyển động robot ở đầu chu kỳ; encoder cập nhật tọa độ X sau đó. Mô hình chưa bao gồm nhiễu, che khuất hoặc hiệu chuẩn camera thực tế. Tắt nhận dạng để thử chế độ gắp cơ bản.
 
 ## Phạm vi mô phỏng
 
@@ -57,6 +68,6 @@ Giao diện hiển thị mm, độ và giây; mã tính toán dùng m, rad, kg, 
 
 Các tệp website nằm trong `dist/`, bao gồm thư viện Three.js và giấy phép MIT. Mã web không cần bước cài gói hoặc biên dịch.
 
-Trong thư mục kho mã, chạy `node serve.mjs`, sau đó mở `http://127.0.0.1:8080`. Chạy `node --test` để kiểm tra động học, workspace, quỹ đạo, điều khiển tốc độ và các tình huống vận hành. Bộ kiểm thử gồm 19 trường hợp.
+Trong thư mục kho mã, chạy `node serve.mjs`, sau đó mở `http://127.0.0.1:8080`. Chạy `node --test` để kiểm tra động học, workspace, quỹ đạo, điều khiển tốc độ, nhận dạng ảnh, căn hướng và phân loại vào khay. Bộ kiểm thử gồm 24 trường hợp.
 
 Khi triển khai trên Netlify, dùng thư mục xuất bản `dist` và để trống lệnh build. Tệp `netlify.toml` cung cấp thiết lập thư mục xuất bản. Kho mã này chỉ chứa website và tài liệu của bản web.
