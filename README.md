@@ -79,11 +79,11 @@ $$
 Khi $|c_2|\le1$, hai dấu của căn cho hai nghiệm khuỷu. Hàm `atan2(y, x)` trả về góc theo đúng góc phần tư.
 
 $$
-q_2=\mathrm{atan2}\bigl(\pm\sqrt{1-c_2^2},\,c_2\bigr)
+q_2=\mathrm{atan2}\bigl(\pm\sqrt{1-c_2^2},c_2\bigr)
 $$
 
 $$
-q_1=\mathrm{atan2}(y,x)-\mathrm{atan2}\bigl(L_2\sin q_2,\,L_1+L_2c_2\bigr)
+q_1=\mathrm{atan2}(y,x)-\mathrm{atan2}\bigl(L_2\sin q_2,L_1+L_2c_2\bigr)
 $$
 
 Sau đó tính $q_3=H_0-L_4-z$ và $q_4=q_1+q_2-\psi$. Các nghiệm còn phải qua giới hạn từng khớp. Theo quy ước nhìn từ trên của mô phỏng, $q_2<0$ là **Elbow-up**, $q_2>0$ là **Elbow-down**.
