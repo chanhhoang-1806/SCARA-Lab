@@ -7,9 +7,7 @@ function pointToSegment(x, y, ax, ay, bx, by) {
   return Math.hypot(x - ax - t * dx, y - ay - t * dy);
 }
 
-export function obstacleClearance([shoulder, elbow, slide], obstacles, { H0, L1, L2, L4 }, carrying = false) {
-  if (obstacles.length === 0) return { distance: Infinity, obstacle: null };
-
+function robotVolumes([shoulder, elbow, slide], { H0, L1, L2, L4 }, carrying) {
   const ex = L1 * Math.cos(shoulder);
   const ey = L1 * Math.sin(shoulder);
   const wx = ex + L2 * Math.cos(shoulder + elbow);
@@ -19,7 +17,7 @@ export function obstacleClearance([shoulder, elbow, slide], obstacles, { H0, L1,
 
   // Conservative horizontal envelopes around the geometry of the rendered robot.
   // Each row is [start x, start y, end x, end y, radius, lower z, upper z].
-  const parts = [
+  return [
     [0, 0, 0, 0, 0.073, 0, H0],
     [0, 0, ex, ey, 0.056, H0 - 0.012, H0 + 0.056],
     [ex, ey, wx, wy, 0.043, H0 + 0.040, H0 + 0.095],
@@ -27,6 +25,21 @@ export function obstacleClearance([shoulder, elbow, slide], obstacles, { H0, L1,
     [wx, wy, wx, wy, 0.018, wristZ - 0.006, wristZ + 0.218],
     [wx, wy, wx, wy, 0.035, tipZ - (carrying ? 0.016 : 0.002), wristZ + 0.003],
   ];
+}
+
+export function robotSweepBounds(geometry) {
+  // Straight links maximize radial reach. A fully retracted slide maximizes height.
+  const volumes = robotVolumes([0, 0, 0], geometry, true);
+  return {
+    radius: Math.max(...volumes.map(([ax, ay, bx, by, radius]) =>
+      Math.max(Math.hypot(ax, ay), Math.hypot(bx, by)) + radius)),
+    top: Math.max(...volumes.map((volume) => volume[6])),
+  };
+}
+
+export function obstacleClearance(q, obstacles, geometry, carrying = false) {
+  if (obstacles.length === 0) return { distance: Infinity, obstacle: null };
+  const parts = robotVolumes(q, geometry, carrying);
 
   let distance = Infinity;
   let obstacle = null;

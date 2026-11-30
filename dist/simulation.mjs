@@ -6,7 +6,6 @@ const ZERO = Object.freeze([0, 0, 0, 0]);
 const RAD = Math.PI / 180;
 const EPS = 1e-9;
 const MAX_STEP = 0.002;
-const CAMERA_X = 0.195;
 const ENCODER_PITCH = 0.0001;
 const NORMAL_SPEED = 0.09;
 const MIN_ARM_SPEED = 0.80;
@@ -25,9 +24,19 @@ export const geometry = Object.freeze({
   home: Object.freeze([0.28, -0.13, 0.22, 0]),
   beltExit: 0.41,
   beltEnd: 0.572,
+  visionMount: Object.freeze({
+    scanX: 0.195,
+    scanY: 0.15,
+    postY: 0.525,
+    footWidth: 0.06,
+    footDepth: 0.065,
+    footBevel: 0.0015,
+    lensBottom: 0.55,
+  }),
 });
 
 const { H0, L1, L2, L4, lower, upper, objectStart, place, home, beltExit, beltEnd } = geometry;
+const cameraX = geometry.visionMount.scanX;
 const NO_PICK_PLANNING = { selected: null, candidates: [] };
 const VELOCITY_LIMIT = [2.5, 3, 0.4, 3.5];
 const ACCELERATION_LIMIT = [12, 15, 4, 18];
@@ -644,7 +653,7 @@ export function createSimulation(initial = {}) {
     }
     Object.assign(object, { x, y, z, yaw, visible: x <= beltExit + EPS });
     state.target = [x, y, z, yaw];
-    if (!state.visionEnabled && !state.camera && x >= CAMERA_X - EPS) {
+    if (!state.visionEnabled && !state.camera && x >= cameraX - EPS) {
       state.camera = { x, y, z, yaw, time: state.time, encoder: state.encoder, accepted: true };
       state.queueLength = 1;
       object.status = 'tracked';
@@ -721,7 +730,7 @@ export function createSimulation(initial = {}) {
     while (state.running && pendingTime >= MAX_STEP - EPS) {
       if (state.time >= state.duration - EPS && !nextCycle()) break;
       const nextEdge = plan?.edges.find((time) => time > state.time + EPS) ?? state.duration;
-      const scanTime = !state.visionEnabled && !state.camera ? (CAMERA_X - objectStart[0]) / state.beltSpeed : Infinity;
+      const scanTime = !state.visionEnabled && !state.camera ? (cameraX - objectStart[0]) / state.beltSpeed : Infinity;
       const untilScan = scanTime > state.time + EPS ? scanTime - state.time : Infinity;
       const h = Math.min(MAX_STEP, nextEdge - state.time, untilScan);
       if (plan) {

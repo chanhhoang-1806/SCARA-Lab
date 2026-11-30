@@ -6,10 +6,10 @@ import { geometry } from './simulation.mjs';
 const TAU = Math.PI * 2;
 const INITIAL_Q = [-1.139, 1.643, 0.030, 0.504];
 const VIEWS = {
-  overview: { focus: [0.20, 0.145, -0.035], azimuth: 0.64, polar: 1.01, distance: 1.10 },
+  overview: { focus: [0.20, 0.24, -0.11], azimuth: 0.64, polar: 1.01, distance: 1.27 },
   top: { focus: [0.19, 0.02, -0.038], azimuth: 0.05, polar: 0.055, distance: 1.20 },
   workspace: { focus: [0.035, 0.10, 0], azimuth: 0, polar: 0.045, distance: 1.58 },
-  camera: { focus: [0.293, 0.142, -0.142], azimuth: 0.70, polar: 0.90, distance: 0.77 },
+  camera: { focus: [0.23, 0.32, -0.29], azimuth: 0.70, polar: 0.90, distance: 1.16 },
 };
 
 const metal = (color, metallic = 0.38, roughness = 0.42) =>
@@ -308,34 +308,38 @@ function makeBelt(scene, m) {
 
 function makeVision(scene, m) {
   const { structure, steel, gunmetal, black, cyan } = m;
-  const root = group(scene, 0.195, 0, -0.150);
-  plate(root, structure, 0.045, 0.008, 0.043, 0.003, 0, 0.025, -0.113);
-  block(root, steel, 0.014, 0.276, 0.014, 0, 0.172, -0.113);
-  block(root, gunmetal, 0.013, 0.012, 0.130, 0, 0.309, -0.051);
-  plate(root, black, 0.058, 0.024, 0.044, 0.006, 0, 0.278, 0.002);
-  plate(root, gunmetal, 0.056, 0.007, 0.042, 0.005, 0, 0.303, 0.002);
-  round(root, cyan, 0.012, 0.004, 0, 0.275, 0.002);
-  round(root, black, 0.0075, 0.006, 0, 0.272, 0.002);
+  const { scanX, scanY, postY, footWidth, footDepth, footBevel, lensBottom } = geometry.visionMount;
+  const root = group(scene, scanX, 0, -scanY);
+  const postOffset = scanY - postY;
+  const postBase = 0.010;
+  const railZ = lensBottom + 0.041;
+  plate(root, structure, footWidth, 0.008, footDepth, 0.005, 0, 0.002, postOffset, footBevel);
+  block(root, steel, 0.022, railZ - postBase, 0.022, 0, (railZ + postBase) / 2, postOffset);
+  block(root, gunmetal, 0.018, 0.016, -postOffset + 0.022, 0, railZ, postOffset / 2);
+  plate(root, black, 0.058, 0.024, 0.044, 0.006, 0, lensBottom + 0.009, 0);
+  plate(root, gunmetal, 0.056, 0.007, 0.042, 0.005, 0, lensBottom + 0.034, 0);
+  round(root, cyan, 0.012, 0.004, 0, lensBottom + 0.006, 0);
+  round(root, black, 0.0075, 0.006, 0, lensBottom + 0.003, 0);
   for (const x of [-0.017, 0.017]) {
-    round(root, steel, 0.0028, 0.002, x, 0.313, 0.002);
+    round(root, steel, 0.0028, 0.002, x, lensBottom + 0.043, 0);
   }
   const id = label('VISION', 0.054, { size: 66, color: '#9cfff7' });
-  id.position.set(0, 0.289, 0.0250);
+  id.position.set(0, lensBottom + 0.019, 0.025);
   root.add(id);
   const beamMat = new THREE.MeshBasicMaterial({
     color: 0x4ef3e9, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false,
   });
   const coords = new Float32Array([
-    0, 0.273, -0.005, 0, 0.1088, -0.048, 0, 0.1088, 0.048,
+    0, lensBottom, 0, 0, 0.1088, -0.048, 0, 0.1088, 0.048,
   ]);
   const beam = new THREE.BufferGeometry();
   beam.setAttribute('position', new THREE.BufferAttribute(coords, 3));
   mesh(root, beam, beamMat, 0, 0, 0, false);
   block(root, cyan, 0.0016, 0.0006, 0.106, 0, 0.109, 0, false);
   lineSegments(root, [
-    [0, 0.273, 0], [0, 0.107, -0.049],
-    [0, 0.273, 0], [0, 0.107, 0.049],
-  ], 0x51ffdf, 0.53);
+    [0, lensBottom, 0], [0, 0.107, -0.049],
+    [0, lensBottom, 0], [0, 0.107, 0.049],
+  ], 0x51ffdf, 0.30);
   return beamMat;
 }
 
@@ -604,7 +608,7 @@ export function createScene(canvas) {
     for (let i = 0; i < beacon.length; i++) {
       beacon[i].scale.x = beacon[i].scale.z = light === i ? 1.12 : 0.84;
     }
-    beam.opacity = state.fault ? 0.05 : state.running ? 0.20 : 0.10;
+    beam.opacity = state.fault ? 0.03 : state.running ? 0.11 : 0.05;
     const travel = Number.isFinite(state.beltTravel) ? state.beltTravel : (state.encoder || 0) * 0.0001;
     belt(travel);
     render();

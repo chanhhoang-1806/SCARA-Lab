@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSimulation, forwardKinematics, geometry, inverseKinematics, jacobian } from '../dist/simulation.mjs';
-import { obstacleClearance } from '../dist/collision.mjs';
+import { obstacleClearance, robotSweepBounds } from '../dist/collision.mjs';
 import { sampleSCurve } from '../dist/trajectory.mjs';
 
 function advance(sim, seconds) {
@@ -40,6 +40,7 @@ test('nominal cycle follows camera and encoder, synchronizes and repeats continu
   assert.ok(sim.start());
   advance(sim, 0.5);
   assert.ok(state.camera.accepted);
+  close(state.camera.x, geometry.visionMount.scanX);
   assert.equal(state.queueLength, 1);
   close(state.encoder, 450, 1);
   assert.ok(Math.abs(state.encoderPositionError) < 0.0001);
@@ -310,6 +311,27 @@ test('one or two finite cylinders reject the interfering branch and the other co
     assert.equal(state.fault, null);
     assert.ok(state.q[1] < 0);
     assert.equal(state.planning.selected, -1);
+  }
+});
+
+test('the camera mount clears the full robot sweep and vision placement works with either post layout', () => {
+  const { scanX, postY, footWidth, footDepth, footBevel, lensBottom } = geometry.visionMount;
+  const robot = robotSweepBounds(geometry);
+  const closestFootRadius = Math.hypot(scanX - footWidth / 2 - footBevel, postY - footDepth / 2 - footBevel);
+  assert.ok(closestFootRadius - robot.radius > 0.02);
+  assert.ok(lensBottom - robot.top > 0.03);
+
+  for (const obstaclePreset of ['one', 'two']) {
+    for (const [visionShape, tray] of [['l', 'cyan'], ['rectangle', 'orange']]) {
+      const sim = createSimulation({ visionEnabled: true, visionSeed: 3 });
+      assert.ok(sim.configure({ obstaclePreset, visionShape }));
+      assert.equal(sim.state.planning.selected, -1);
+      assert.ok(sim.start());
+      advance(sim, 10);
+      assert.equal(sim.state.fault, null);
+      assert.equal(sim.state.placed, 2);
+      assert.equal(sim.state.bins[tray], 2);
+    }
   }
 });
 

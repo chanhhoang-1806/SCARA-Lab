@@ -133,7 +133,9 @@ flowchart LR
 | **A** | Chữ L màu xanh | (190, −190, 125) mm |
 | **B** | Chữ nhật màu cam | (320, −190, 125) mm |
 
-Hình dạng và màu phải khớp cùng một khay. Khi camera phát hiện sản phẩm lỗi, hệ thống loại vật khỏi hàng đợi, hủy lượt gắp và giữ robot ở tư thế hiện tại. Vật chuyển sang màu đỏ trong cảnh 3D và đi hết băng tải. Sau đó hệ thống tự cấp sản phẩm mới. Bộ đếm của hai khay giữ nguyên trong lượt bỏ qua.
+Hình dạng và màu phải khớp cùng một khay. Camera đặt trên giá cao hơn hành trình của cổ tay, với chân đỡ ngoài vùng quét của robot. Điểm quét trên băng tải giữ nguyên ở X = 195 mm khi đổi nhánh khuỷu.
+
+Khi camera phát hiện sản phẩm lỗi, hệ thống loại vật khỏi hàng đợi, hủy lượt gắp và giữ robot ở tư thế hiện tại. Vật chuyển sang màu đỏ trong cảnh 3D và đi hết băng tải. Sau đó hệ thống tự cấp sản phẩm mới. Bộ đếm của hai khay giữ nguyên trong lượt bỏ qua.
 
 Cảnh 3D đánh dấu đường viền riêng trên mỗi khay và hiển thị vật vừa đặt gần nhất của khay đó.
 
@@ -171,7 +173,7 @@ Với cấu hình đã thử, CTC cho RMS thấp hơn ở ca danh định. Khi x
 
 ## 7. Kiểm chứng bản web
 
-- `node --test` chạy **24 kiểm thử** về FK/IK, Jacobian, workspace, đồng tốc, giới hạn chuyển động, tránh trụ, so sánh S-curve, nhận dạng ảnh và phân loại.
+- `node --test` chạy **26 kiểm thử** về FK/IK, Jacobian, workspace, đồng tốc, giới hạn chuyển động, khoảng hở với camera và trụ cản, so sánh S-curve, nhận dạng ảnh và phân loại.
 - Chạy bài thử với cấu hình mặc định của giao diện, **CTC, tải 1,5 kg, tay 100%, băng 0,09 m/s**, và hạt giống vật mặc định **3**. Trong **24 lượt đặt đầu tiên**, khay A nhận **9 vật chữ L xanh**, khay B nhận **15 vật chữ nhật cam**. Mô phỏng không ghi nhận vật bị loại hay sự cố. Sai số đặt lớn nhất khoảng **2,56 mm** về vị trí và **0,67°** về hướng.
 - Khi trình diễn, có thể chọn riêng từng loại vật để kiểm tra bộ đếm khay tương ứng. Chọn **Sản phẩm lỗi** và bấm **Thử lỗi** trước khi gắp để quan sát robot giữ vị trí trong lúc vật đi hết băng tải.
 
