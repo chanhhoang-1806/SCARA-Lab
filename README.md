@@ -124,7 +124,7 @@ flowchart LR
 ```
 
 1. **Đo vật.** Mỗi chu kỳ nhận dạng cấp một vật với vị trí và góc thay đổi. Ảnh RGB tổng hợp có kích thước **240 × 200 pixel** và tỷ lệ **0,5 mm/pixel**. Thuật toán tách vùng theo màu, chọn miền liên thông lớn nhất, rồi tính tâm và trục chính bằng mômen diện tích. Mômen bậc ba phân biệt hai hướng đối nhau của chữ L. Chữ nhật được xét theo đối xứng 180°.
-2. **Cập nhật vị trí.** Chốt tọa độ và mốc encoder khi chụp ảnh. Với số xung có dấu $n$, mốc $n_0$ và bước $p_e=0{,}1\,\mathrm{mm/xung}$, tọa độ dọc băng ước lượng là $x=x_\mathrm{ảnh}+(n-n_0)p_e$. Số xung giảm khi băng chạy về phía −X. Ảnh cung cấp Y và yaw. Vật đạt được đưa vào hàng đợi gắp.
+2. **Cập nhật vị trí.** Chốt tọa độ và mốc encoder khi chụp ảnh. Bộ đếm $n$ tăng từ 0 theo quãng đường băng đã đi. Với mốc $n_0$ và độ phân giải $p_e=0{,}1\ \mathrm{mm/xung}$, tọa độ dọc băng ước lượng là $x=x_\mathrm{ảnh}-(n-n_0)p_e$ vì băng chạy theo −X. Ảnh cung cấp Y và yaw. Vật đạt được đưa vào hàng đợi gắp.
 3. **Đón và đồng tốc.** Lập quỹ đạo tới điểm chạm dự đoán. Trong cửa sổ **0,30 s**, tham chiếu đầu gắp đi theo vật với cùng vận tốc dọc X. Mô hình kiểm tra sai số khoảng cách dưới 4 mm và sai số vận tốc tương đối dưới 35 mm/s tại lúc xác nhận gắp. Khi bật nhận dạng, còn kiểm tra sai số hướng dưới 3°.
 4. **Nâng, căn hướng và thả.** Giữ độ lệch của vật so với đầu gắp trong suốt quá trình mang. Khi gắp, $\psi$ bám góc từ ảnh. Khi đặt, $\psi$ được đưa về hướng chuẩn **0°** của khay. Trong chế độ nhận dạng, bộ đếm chỉ tăng khi sai lệch đặt không vượt **4 mm và 3°**.
 

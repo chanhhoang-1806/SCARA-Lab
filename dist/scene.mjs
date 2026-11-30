@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 import { createWorkspaceOverlay } from './workspace-overlay.mjs';
 import { partOutline, sortingTrays } from './vision.mjs';
-import { geometry } from './simulation.mjs';
+import { ENCODER_PITCH, geometry } from './simulation.mjs';
 
 const TAU = Math.PI * 2;
 const INITIAL_Q = [-1.139, 1.643, 0.030, 0.504];
@@ -612,7 +612,7 @@ export function createScene(canvas) {
       beacon[i].scale.x = beacon[i].scale.z = light === i ? 1.12 : 0.84;
     }
     beam.opacity = state.fault ? 0.03 : state.running ? 0.11 : 0.05;
-    const travel = Number.isFinite(state.beltTravel) ? state.beltTravel : (state.encoder || 0) * 0.0001;
+    const travel = Number.isFinite(state.beltTravel) ? state.beltTravel : geometry.beltDirection * (state.encoder || 0) * ENCODER_PITCH;
     belt(travel);
     render();
   }

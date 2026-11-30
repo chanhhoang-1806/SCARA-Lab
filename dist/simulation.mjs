@@ -7,7 +7,7 @@ const ZERO = Object.freeze([0, 0, 0, 0]);
 const RAD = Math.PI / 180;
 const EPS = 1e-9;
 const MAX_STEP = 0.002;
-const ENCODER_PITCH = 0.0001;
+export const ENCODER_PITCH = 0.0001;
 const NORMAL_SPEED = 0.09;
 const MIN_ARM_SPEED = 0.80;
 const MAX_ARM_SPEED = 1.25;
@@ -670,7 +670,8 @@ export function createSimulation(initial = {}) {
     }
     if (state.camera?.accepted && object.status === 'tracked') {
       const encoderDelta = state.encoder - state.camera.encoder;
-      state.target = [state.camera.x + encoderDelta * ENCODER_PITCH, state.camera.y, state.camera.z, state.camera.yaw];
+      state.target = [state.camera.x + beltDirection * encoderDelta * ENCODER_PITCH,
+        state.camera.y, state.camera.z, state.camera.yaw];
       state.encoderPositionError = state.target[0] - x;
     }
   }
@@ -761,7 +762,7 @@ export function createSimulation(initial = {}) {
       state.elapsed += h;
       beltTravel += beltDirection * state.beltSpeed * h;
       state.beltTravel = beltTravel;
-      state.encoder = Math.round(beltTravel / ENCODER_PITCH);
+      state.encoder = Math.round(Math.abs(beltTravel) / ENCODER_PITCH);
       pendingTime -= h;
       const nextRef = plan ? samplePlan(plan, state.time) : null;
       if (nextRef) updateTelemetry(nextRef);

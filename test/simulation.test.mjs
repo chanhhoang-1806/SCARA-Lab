@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createSimulation, forwardKinematics, geometry, inverseKinematics, jacobian } from '../dist/simulation.mjs';
+import { ENCODER_PITCH, createSimulation, forwardKinematics, geometry, inverseKinematics, jacobian } from '../dist/simulation.mjs';
 import { obstacleClearance, robotSweepRadius } from '../dist/collision.mjs';
 import { sampleSCurve } from '../dist/trajectory.mjs';
 
@@ -42,10 +42,11 @@ test('nominal cycle follows camera and encoder, synchronizes and repeats continu
   assert.ok(state.camera.accepted);
   close(state.camera.x, geometry.visionMount.scanX);
   assert.equal(state.queueLength, 1);
-  close(state.encoder, -450, 1);
+  close(state.encoder, 450, 1);
   close(state.object.x, geometry.objectStart[0] - state.beltSpeed * state.time);
   assert.ok(state.object.x < state.camera.x);
-  assert.ok(Math.abs(state.encoderPositionError) < 0.0001);
+  close(state.target[0], state.camera.x - (state.encoder - state.camera.encoder) * ENCODER_PITCH);
+  assert.ok(Math.abs(state.encoderPositionError) < ENCODER_PITCH);
   advance(sim, state.touchTime + 0.15 - state.time);
   assert.equal(state.phase, 'tracking');
   const planned = state.referenceTcp;
@@ -104,7 +105,7 @@ test('arm speed changes the robot timing while keeping encoder speed and synchro
     assert.ok(sim.start());
     advance(sim, 0.5);
     close(state.beltTravel, -0.09 * state.elapsed);
-    close(state.encoder, -450, 1);
+    close(state.encoder, 450, 1);
     const encoderAtHalfSecond = state.encoder;
     advance(sim, state.touchTime + 0.15 - state.time);
     assert.equal(state.phase, 'tracking');
@@ -173,7 +174,7 @@ test('emergency stop freezes the encoder and robot until reset and restart', () 
   assert.ok(sim.clearFault());
   assert.ok(sim.start());
   advance(sim, 0.15);
-  assert.ok(state.encoder < ticking[1]);
+  assert.ok(state.encoder > ticking[1]);
   assert.ok(sim.inject('e-stop'));
   assert.equal(state.running, false);
   assert.equal(state.fault.kind, 'estop');
@@ -205,7 +206,7 @@ test('rejecting a detected product cancels the approach and lets the belt carry 
     assert.deepEqual(state.q, pose);
     assert.equal(state.vacuumOn, false);
   }
-  assert.ok(state.encoder < encoder);
+  assert.ok(state.encoder > encoder);
   assert.ok(part.x < startX);
   for (let i = 0; i < 3 && part.visible; i += 1) rejected.tick(.002);
   assert.equal(part.visible, false);
