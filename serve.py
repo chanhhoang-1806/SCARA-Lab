@@ -33,7 +33,8 @@ def main():
     except OSError as error:
         if args.port is not None:
             parser.exit(1, f"Không thể mở cổng {port}: {error}\nBỏ số cổng để SCARA Lab tự chọn.\n")
-        print(f"Không thể dùng cổng {port}. Đang chọn cổng trống.", flush=True)
+        # Some Windows terminals and redirected output use legacy encodings.
+        print(f"Cong {port} khong dung duoc. Dang chon cong trong.", flush=True)
         try:
             server = ThreadingHTTPServer((host, 0), handler)
         except OSError as fallback_error:
