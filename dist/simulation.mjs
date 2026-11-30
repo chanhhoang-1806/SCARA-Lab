@@ -1,0 +1,809 @@
+import { obstacleClearance } from './collision.mjs';
+import { sampleSCurve } from './trajectory.mjs';
+
+const ZERO = Object.freeze([0, 0, 0, 0]);
+const RAD = Math.PI / 180;
+const EPS = 1e-9;
+const MAX_STEP = 0.002;
+const CAMERA_X = 0.195;
+const ENCODER_PITCH = 0.0001;
+const NORMAL_SPEED = 0.09;
+const MIN_ARM_SPEED = 0.80;
+const MAX_ARM_SPEED = 1.25;
+const PHASES = ['transit', 'approach', 'tracking', 'lift', 'transfer', 'lower', 'release', 'retreat'];
+
+export const geometry = Object.freeze({
+  H0: 0.3,
+  L1: 0.25,
+  L2: 0.2,
+  L4: 0.05,
+  lower: Object.freeze([-135 * RAD, -140 * RAD, 0, -Math.PI]),
+  upper: Object.freeze([135 * RAD, 140 * RAD, 0.15, Math.PI]),
+  objectStart: Object.freeze([0.17, 0.15, 0.128, 0]),
+  place: Object.freeze([0.19, -0.19, 0.125, 0]),
+  home: Object.freeze([0.28, -0.13, 0.22, 0]),
+  beltExit: 0.41,
+});
+
+const { H0, L1, L2, L4, lower, upper, objectStart, place, home, beltExit } = geometry;
+const VELOCITY_LIMIT = [2.5, 3, 0.4, 3.5];
+const ACCELERATION_LIMIT = [12, 15, 4, 18];
+const TRACK_TIME = 0.30;
+const APPROACH_TIME = 0.48;
+const LIFT_TIME = 0.55;
+const RELEASE_DWELL = 0.16;
+const GRAB_STROKE = [0, 0, home[2] - objectStart[2], 0];
+const PLACE_STROKE = [0, 0, home[2] - place[2], 0];
+const SAFE_ELBOW = 0.12;
+const CLEARANCE_LIMIT = 0.005;
+const PLAN_STEP = 0.004;
+
+const obstacle = (id, x, y) => Object.freeze({ id, x, y, radius: 0.023, height: 0.370 });
+const firstObstacle = obstacle('A', 0, -0.250);
+export const obstaclePresets = Object.freeze({
+  none: Object.freeze([]),
+  one: Object.freeze([firstObstacle]),
+  two: Object.freeze([firstObstacle, obstacle('B', 0.050, -0.310)]),
+  blocked: Object.freeze([firstObstacle, obstacle('B', 0.175, -0.095)]),
+});
+
+const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
+const wrap = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
+const inside = (q) => q.every((value, i) => value >= lower[i] - EPS && value <= upper[i] + EPS);
+const angularTravel = (q, p) => Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]) + Math.abs(q[3] - p[3]);
+
+export function forwardKinematics([a, b, d, wrist]) {
+  const ab = a + b;
+  return [L1 * Math.cos(a) + L2 * Math.cos(ab), L1 * Math.sin(a) + L2 * Math.sin(ab),
+    H0 - d - L4, wrap(ab - wrist)];
+}
+
+export function inverseKinematics([x, y, z, yaw], previous = ZERO, elbow = 0) {
+  const cosElbow = (x * x + y * y - L1 * L1 - L2 * L2) / (2 * L1 * L2);
+  const slide = H0 - L4 - z;
+  if (!Number.isFinite(cosElbow) || !Number.isFinite(yaw) || !Number.isFinite(slide)
+      || Math.abs(cosElbow) > 1 + EPS || slide < -EPS || slide > upper[2] + EPS) {
+    return null;
+  }
+  const c = clamp(cosElbow, -1, 1);
+  let best = null;
+  let distance = Infinity;
+  for (const sign of elbow ? [elbow] : [1, -1]) {
+    const b = Math.atan2(sign * Math.sqrt(Math.max(0, 1 - c * c)), c);
+    const a = wrap(Math.atan2(y, x) - Math.atan2(L2 * Math.sin(b), L1 + L2 * c));
+    const w = wrap(a + b - yaw);
+    for (const angle of [w, w + 2 * Math.PI, w - 2 * Math.PI]) {
+      const q = [a, b, slide, angle];
+      const travel = angularTravel(q, previous);
+      if (inside(q) && travel < distance) {
+        best = q.map((value, i) => clamp(value, lower[i], upper[i]));
+        distance = travel;
+      }
+    }
+  }
+  return best;
+}
+
+export function jacobian([a, b]) {
+  const ab = a + b;
+  const x2 = L2 * Math.cos(ab);
+  const y2 = L2 * Math.sin(ab);
+  return [[-L1 * Math.sin(a) - y2, -y2, 0, 0],
+    [L1 * Math.cos(a) + x2, x2, 0, 0], [0, 0, -1, 0], [1, 1, 0, -1]];
+}
+
+function solvePlanar(J, vx, vy) {
+  const d = J[0][0] * J[1][1] - J[0][1] * J[1][0];
+  const a = (vx * J[1][1] - vy * J[0][1]) / d;
+  const b = (-vx * J[1][0] + vy * J[0][0]) / d;
+  return [a, b, 0, a + b];
+}
+
+function conveyorDerivatives(q, speed) {
+  const J = jacobian(q);
+  const dq = solvePlanar(J, speed, 0);
+  const term1 = L1 * dq[0] ** 2;
+  const term2 = L2 * (dq[0] + dq[1]) ** 2;
+  const ddq = solvePlanar(J, term1 * Math.cos(q[0]) + term2 * Math.cos(q[0] + q[1]),
+    term1 * Math.sin(q[0]) + term2 * Math.sin(q[0] + q[1]));
+  return { q, dq, ddq };
+}
+
+function polynomial(start, end, duration) {
+  return start.q.map((q0, i) => {
+    const c1 = duration * start.dq[i];
+    const c2 = duration ** 2 * start.ddq[i] / 2;
+    const d = end.q[i] - q0 - c1 - c2;
+    const v = duration * end.dq[i] - c1 - 2 * c2;
+    const a = duration ** 2 * end.ddq[i] - 2 * c2;
+    return [q0, c1, c2, 10 * d - 4 * v + a / 2, -15 * d + 7 * v - a, 6 * d - 3 * v + a / 2];
+  });
+}
+
+function evaluate(coefficients, t, duration) {
+  const u = clamp(t / duration, 0, 1);
+  const result = { q: [], dq: [], ddq: [] };
+  for (const [c0, c1, c2, c3, c4, c5] of coefficients) {
+    result.q.push(c0 + u * (c1 + u * (c2 + u * (c3 + u * (c4 + u * c5)))));
+    result.dq.push((c1 + u * (2 * c2 + u * (3 * c3 + u * (4 * c4 + u * 5 * c5)))) / duration);
+    result.ddq.push((2 * c2 + u * (6 * c3 + u * (12 * c4 + u * 20 * c5))) / duration ** 2);
+  }
+  return result;
+}
+
+const resting = (q) => ({ q, dq: ZERO, ddq: ZERO });
+const conveyorPose = (speed, time) => [objectStart[0] + speed * time, ...objectStart.slice(1)];
+const lifted = ([x, y, , yaw]) => [x, y, home[2], yaw];
+
+function samplePlan(plan, time) {
+  const { edges, segments, speed, elbow, trackingStart } = plan;
+  const t = clamp(time, 0, edges.at(-1));
+  let idx = edges.length - 2;
+  for (let i = 1; i < edges.length - 1; i += 1) {
+    if (t < edges[i] - EPS) {
+      idx = i - 1;
+      break;
+    }
+  }
+  if (idx === 2) {
+    const q = inverseKinematics(conveyorPose(speed, t), trackingStart, elbow);
+    return { ...conveyorDerivatives(q, speed), phase: idx };
+  }
+  const segment = segments[idx];
+  const elapsed = t - edges[idx];
+  const duration = edges[idx + 1] - edges[idx];
+  const motion = segment.coefficients
+    ? evaluate(segment.coefficients, elapsed, duration)
+    : sampleSCurve(segment.from, segment.to, elapsed, duration);
+  return { ...motion, phase: Math.min(idx, 7) };
+}
+
+function moveTime(nominal, armSpeed, displacement = ZERO, sCurve = false) {
+  // Normalized rest-to-rest maxima give lower bounds on movement time.
+  const peakVelocity = sCurve ? 1.6 : 1.875;
+  const peakAcceleration = sCurve ? 6.4 : 10 / Math.sqrt(3);
+  const velocityTimes = displacement.map((delta, i) => peakVelocity * Math.abs(delta) / VELOCITY_LIMIT[i]);
+  const accelerationTimes = displacement.map((delta, i) => Math.sqrt(
+    peakAcceleration * Math.abs(delta) / ACCELERATION_LIMIT[i],
+  ));
+  return Math.max(nominal / armSpeed, ...velocityTimes, ...accelerationTimes);
+}
+
+function withinMotionLimits({ q, dq, ddq }) {
+  return inside(q) && Math.abs(Math.sin(q[1])) >= SAFE_ELBOW
+    && dq.every((value, i) => Math.abs(value) <= VELOCITY_LIMIT[i] + EPS)
+    && ddq.every((value, i) => Math.abs(value) <= ACCELERATION_LIMIT[i] + EPS);
+}
+
+function liftSegment(start, end, armSpeed) {
+  // Capture starts this move at conveyor velocity, unlike other rest-to-rest moves.
+  const minimum = moveTime(LIFT_TIME, armSpeed, GRAB_STROKE);
+  for (let duration = minimum; duration <= minimum + 0.30 + EPS; duration += 0.025) {
+    const coefficients = polynomial(start, end, duration);
+    const steps = Math.ceil(duration / 0.004);
+    let feasible = true;
+    for (let k = 1; k <= steps && feasible; k += 1) {
+      feasible = withinMotionLimits(evaluate(coefficients, duration * k / steps, duration));
+    }
+    if (feasible) return { duration, coefficients };
+  }
+  return null;
+}
+
+function mechanicalPower(sample, payload) {
+  const effort = generalizedEffort(sample.q, sample.dq, sample.ddq, payload);
+  return effort.reduce((sum, value, index) => sum + Math.abs(value * sample.dq[index]), 0);
+}
+
+function planCandidate(speed, start, touchTime, elbow, armSpeed, approachTime, settings, diagnostics) {
+  const captureTime = touchTime + TRACK_TIME;
+  const atTouch = conveyorPose(speed, touchTime);
+  const atCapture = conveyorPose(speed, captureTime);
+  if (atCapture[0] > beltExit + EPS) return null;
+  const poses = [lifted(atTouch), atTouch, atCapture, lifted(atCapture), lifted(place), place, place, lifted(place), home];
+  const knots = [resting(start)];
+  for (const [i, pose] of poses.entries()) {
+    const previous = knots.at(-1).q;
+    const q = inverseKinematics(pose, previous, elbow);
+    if (!q || Math.abs(q[3] - previous[3]) > Math.PI) return null;
+    if (Math.abs(Math.sin(q[1])) < SAFE_ELBOW) {
+      diagnostics.singularity = true;
+      return null;
+    }
+    knots.push(i === 1 || i === 2 ? conveyorDerivatives(q, speed) : resting(q));
+  }
+
+  const transitTime = touchTime - approachTime;
+  const sCurve = settings.profile === 's-curve';
+  const diff = (i, j) => knots[i].q.map((value, axis) => value - knots[j].q[axis]);
+  if (transitTime + EPS < moveTime(0, armSpeed, diff(0, 1), sCurve)) return null;
+  const lift = liftSegment(knots[3], knots[4], armSpeed);
+  if (!lift) return null;
+  const afterLift = captureTime + lift.duration;
+  const abovePlace = afterLift + moveTime(1.35, armSpeed, diff(4, 5), sCurve);
+  const atPlace = abovePlace + moveTime(LIFT_TIME, armSpeed, PLACE_STROKE, sCurve);
+  const releaseTime = atPlace + RELEASE_DWELL;
+  const retreatEnd = releaseTime + moveTime(LIFT_TIME, armSpeed, PLACE_STROKE, sCurve);
+  const duration = retreatEnd + moveTime(LIFT_TIME, armSpeed, diff(8, 9), sCurve);
+  const edges = [0, transitTime, touchTime, captureTime, afterLift,
+    abovePlace, atPlace, releaseTime, retreatEnd, duration];
+  const segments = edges.slice(0, -1).map((t, i) => {
+    if (i === 2) return null;
+    if (i === 3) return { coefficients: lift.coefficients };
+    if (sCurve && i !== 1) return { from: knots[i].q, to: knots[i + 1].q };
+    return { coefficients: polynomial(knots[i], knots[i + 1], edges[i + 1] - t) };
+  });
+  const comparisonMove = { from: knots[4].q, to: knots[5].q, duration: abovePlace - afterLift };
+  const plan = { speed, elbow, edges, segments, touchTime, captureTime, releaseTime, duration,
+    trackingStart: knots[2].q, comparisonMove };
+
+  let travel = 0;
+  let energy = 0;
+  let manipulability = L1 * L2 * Math.abs(Math.sin(start[1]));
+  let clearance = Infinity;
+  let previous = start;
+  for (let i = 0; i < segments.length; i += 1) {
+    const length = edges[i + 1] - edges[i];
+    const steps = Math.ceil(length / PLAN_STEP);
+    const carrying = i >= 3 && i <= 6;
+    const payload = carrying ? settings.payload : 0;
+    let previousPower = 0;
+    for (let k = 0; k <= steps; k += 1) {
+      const sample = samplePlan(plan, edges[i] + length * k / steps);
+      const determinant = L1 * L2 * Math.abs(Math.sin(sample.q[1]));
+      if (determinant < L1 * L2 * SAFE_ELBOW) diagnostics.singularity = true;
+      if (!withinMotionLimits(sample)) return null;
+      if (settings.obstacles.length) {
+        const gap = obstacleClearance(sample.q, settings.obstacles, geometry, carrying);
+        clearance = Math.min(clearance, gap.distance);
+        if (gap.distance < CLEARANCE_LIMIT) {
+          diagnostics.obstacle = settings.obstacles.indexOf(gap.obstacle) + 1;
+          return null;
+        }
+      }
+      const power = mechanicalPower(sample, payload);
+      if (k > 0) {
+        travel += angularTravel(sample.q, previous);
+        energy += (previousPower + power) * 0.5 * length / steps;
+      }
+      previous = sample.q;
+      previousPower = power;
+      manipulability = Math.min(manipulability, determinant);
+    }
+  }
+  return { ...plan, travel, energy, manipulability, clearance: Number.isFinite(clearance) ? clearance : null };
+}
+
+function findBranch(speed, armSpeed, start, elbow, settings, diagnostics) {
+  if (!start) return null;
+  const preferredApproach = moveTime(APPROACH_TIME, armSpeed, GRAB_STROKE);
+  const lastTouch = (beltExit - objectStart[0]) / speed - TRACK_TIME;
+  // Fall back toward the nominal approach when the belt window or tracking derivatives constrain it.
+  const adjustments = Math.ceil(Math.abs(APPROACH_TIME - preferredApproach) / 0.025);
+  for (let j = 0; j <= adjustments; j += 1) {
+    const approachTime = adjustments === 0 ? preferredApproach
+      : preferredApproach + (APPROACH_TIME - preferredApproach) * j / adjustments;
+    const firstTouch = moveTime(1.05 - APPROACH_TIME, armSpeed) + approachTime;
+    if (lastTouch + EPS < firstTouch) continue;
+    const steps = Math.ceil((lastTouch - firstTouch) / 0.05);
+    for (let i = 0; i <= steps; i += 1) {
+      const touch = Math.min(firstTouch + i * 0.05, lastTouch);
+      const plan = planCandidate(speed, start, touch, elbow, armSpeed, approachTime, settings, diagnostics);
+      if (plan) return plan;
+    }
+  }
+  return null;
+}
+
+function planIntercept(speed, armSpeed, start, settings) {
+  const plans = [];
+  const candidates = [1, -1].map((elbow) => {
+    let reason = '';
+    let plan;
+    if (start && Math.abs(Math.sin(start[1])) < SAFE_ELBOW) {
+      reason = 'Tư thế hiện tại ở gần điểm kỳ dị.';
+    } else if (start && elbow !== Math.sign(start[1])) {
+      reason = 'Tư thế hiện tại thuộc nhánh còn lại.';
+    } else {
+      const diagnostics = {};
+      const initial = start ?? inverseKinematics(home, ZERO, elbow);
+      plan = findBranch(speed, armSpeed, initial, elbow, settings, diagnostics);
+      reason = plan ? 'Đạt giới hạn khớp và khoảng hở.'
+        : diagnostics.obstacle ? 'Va chạm hoặc thiếu khoảng hở với trụ ' + diagnostics.obstacle + '.'
+          : diagnostics.singularity ? 'Quỹ đạo thử đi gần điểm kỳ dị.'
+            : 'Chưa tìm được quỹ đạo trong giới hạn khớp và cửa sổ đón.';
+    }
+    if (plan) plans.push(plan);
+    const { travel = null, energy = null, manipulability = null, clearance = null } = plan ?? {};
+    return { elbow, feasible: Boolean(plan), travel, energy, manipulability, clearance, reason };
+  });
+  const plan = plans.sort((a, b) => a[settings.objective] - b[settings.objective])[0] ?? null;
+  return { plan, planning: { selected: plan?.elbow ?? null, candidates } };
+}
+
+function plantTerms(b, va, vb, payload) {
+  const mw = 0.90 + payload;
+  const inertia = 0.00035 + 0.00125 * payload;
+  const h = L1 * (1.1 * 0.105 + mw * L2);
+  const U = 1.45 * 0.115 ** 2 + 0.01 + (1.1 + mw) * L1 ** 2;
+  const V = 1.1 * 0.105 ** 2 + mw * L2 ** 2 + 0.0055 + 0.00022 + inertia;
+  const H = h * Math.cos(b);
+  const hs = h * Math.sin(b);
+  return { mw, inertia, m11: U + V + 2 * H, m12: V + H, m22: V,
+    c1: -hs * (2 * va * vb + vb * vb), c2: hs * va ** 2, gravity: -mw * 9.81 };
+}
+
+function inverseDynamics(terms, [a, b, z, w]) {
+  const { m11, m12, m22, inertia, mw, c1, c2, gravity } = terms;
+  return [m11 * a + m12 * b - inertia * w + c1, m12 * a + m22 * b - inertia * w + c2,
+    mw * z + gravity, inertia * (w - a - b)];
+}
+
+export function generalizedEffort(q, dq, ddq, payload = 0) {
+  return inverseDynamics(plantTerms(q[1], dq[0], dq[1], payload), ddq);
+}
+
+function acceleration(terms, [a, b, z, w]) {
+  const { m11, m12, m22, inertia, mw, c1, c2, gravity } = terms;
+  const p = m11 - inertia;
+  const q = m12 - inertia;
+  const r = m22 - inertia;
+  const d = p * r - q * q;
+  const v1 = a - c1 + w;
+  const v2 = b - c2 + w;
+  const aa = (r * v1 - q * v2) / d;
+  const ab = (p * v2 - q * v1) / d;
+  return [aa, ab, (z - gravity) / mw, w / inertia + aa + ab];
+}
+
+const effortLimit = [30, 18, 85, 2.5];
+const pid = [[310, 230, 7000, 8], [19, 12, 115, 0.16], [50, 40, 3500, 1]];
+const ctc = [[625, 625, 6400, 625], [50, 50, 128, 50]];
+
+function control(q, dq, integral, ref, mode, h) {
+  const nominal = plantTerms(q[1], dq[0], dq[1], 0);
+  const error = q.map((value, i) => ref.q[i] - value);
+  const rateError = dq.map((value, i) => ref.dq[i] - value);
+  const raw = mode === 'pid'
+    ? error.map((value, i) => pid[0][i] * value + pid[1][i] * rateError[i]
+      + pid[2][i] * integral[i] + (i === 2 ? nominal.gravity : 0))
+    : inverseDynamics(nominal, ref.ddq.map((a, i) => a + ctc[0][i] * error[i] + ctc[1][i] * rateError[i]));
+  if (mode === 'pid') {
+    for (let i = 0; i < 4; i += 1) {
+      if (!((raw[i] > effortLimit[i] && error[i] > 0) || (raw[i] < -effortLimit[i] && error[i] < 0))) {
+        integral[i] += h * error[i];
+      }
+    }
+  }
+  return raw.map((value, i) => clamp(value, -effortLimit[i], effortLimit[i]));
+}
+
+function integrate(state, ref, h, integral) {
+  const payload = state.vacuumOn ? state.payload : 0;
+  const effort = control(state.q, state.dq, integral, ref, state.mode, h);
+  const body = [...state.q, ...state.dq];
+  const rhs = (v) => [...v.slice(4), ...acceleration(plantTerms(v[1], v[4], v[5], payload), effort)];
+  const step = (k, scale) => body.map((value, i) => value + h * scale * k[i]);
+  const k1 = rhs(body);
+  const k2 = rhs(step(k1, 0.5));
+  const k3 = rhs(step(k2, 0.5));
+  const k4 = rhs(step(k3, 1));
+  const next = body.map((value, i) => value + h * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]) / 6);
+  state.q = next.slice(0, 4).map((value, i) => clamp(value, lower[i], upper[i]));
+  state.dq = next.slice(4).map((value, i) => state.q[i] === next[i] ? value : 0);
+  state.ddq = rhs([...state.q, ...state.dq]).slice(4);
+  state.effort = effort;
+}
+
+const poseObject = ([x, y, z, yaw], status = 'incoming') => ({ x, y, z, yaw, status, visible: true });
+const beltVelocityError = (q, dq, speed) => {
+  const [x, y, z] = jacobian(q).slice(0, 3).map((row) => row.reduce((sum, value, i) => sum + value * dq[i], 0));
+  return Math.hypot(x - speed, y, z);
+};
+const faultMessages = {
+  estop: 'Đã dừng khẩn cấp.',
+  vacuum: 'Giác hút mất áp suất. Chu kỳ đã dừng.',
+  collision: 'Đã dừng mô phỏng vì robot chạm vùng của trụ.',
+};
+
+export function createSimulation() {
+  const state = {
+    beltSpeed: NORMAL_SPEED, armSpeed: 1, pendingArmSpeed: null, mode: 'ctc', payload: 1.5, guardEnabled: true,
+    obstaclePreset: 'none', obstacles: obstaclePresets.none, objective: 'travel', profile: 'quintic',
+    running: false, time: 0, elapsed: 0, cycle: 1, cycleCount: 0,
+    picked: 0, placed: 0, rejected: 0, encoder: 0, beltTravel: 0, events: [],
+    fault: null, jogging: false,
+    get pendingVacuum() { return vacuumPending; },
+  };
+  let plan;
+  let beltTravel = 0;
+  let pendingTime = 0;
+  let vacuumPending = false;
+  let rejectPending = false;
+  let captured = false;
+  let released = false;
+  let integral = [...ZERO];
+
+  function log(kind, message, level = 'info') {
+    const entry = { time: state.elapsed, cycle: state.cycle, kind, message, level };
+    state.events.push(entry);
+    if (state.events.length > 160) state.events.shift();
+    return entry;
+  }
+
+  function updateTelemetry(ref) {
+    state.tcp = forwardKinematics(state.q);
+    state.referenceQ = ref.q;
+    state.referenceDq = ref.dq;
+    state.referenceDdq = ref.ddq;
+    state.referenceTcp = forwardKinematics(ref.q);
+    const sin = Math.sin(state.q[1]);
+    state.singularity = { determinant: L1 * L2 * sin, margin: Math.abs(sin), near: Math.abs(sin) < SAFE_ELBOW };
+    state.trackingError = Math.hypot(...state.tcp.slice(0, 3).map((value, i) => value - state.referenceTcp[i]));
+    state.velocityError = ref.phase === 2 ? beltVelocityError(state.q, state.dq, state.beltSpeed) : null;
+  }
+
+  function loadPlan(result, preserveMotion = false, preserveReport = false) {
+    plan = result.plan;
+    if (!preserveReport || state.planning?.selected !== result.planning.selected) state.planning = result.planning;
+    state.comparisonMove = plan?.comparisonMove ?? null;
+    const idle = state.q ?? inverseKinematics(home, ZERO, 1);
+    const ref = plan ? samplePlan(plan, 0) : resting(idle);
+    pendingTime = 0;
+    captured = false;
+    released = false;
+    const motion = preserveMotion ? { q: state.q, dq: state.dq } : { q: ref.q, dq: [...ZERO] };
+    if (!preserveMotion) integral = [...ZERO];
+    Object.assign(state, motion, {
+      time: 0, phase: 'ready', phaseIndex: -1, jogging: false, ddq: [...ZERO], effort: [...ZERO],
+      target: [...objectStart], object: poseObject(objectStart), camera: null, queueLength: 0, vacuumOn: false,
+      touchTime: plan?.touchTime ?? null, captureTime: plan?.captureTime ?? null, releaseTime: plan?.releaseTime ?? null,
+      duration: plan?.duration ?? 0, phaseTimes: plan ? [...plan.edges.slice(0, 8), plan.duration] : [0],
+      elbow: plan?.elbow ?? null,
+      encoderPositionError: null, captureError: null,
+    });
+    updateTelemetry(ref);
+  }
+
+  function reset() {
+    const armSpeed = state.pendingArmSpeed ?? state.armSpeed;
+    const next = planIntercept(state.beltSpeed, armSpeed, null, state);
+    beltTravel = 0;
+    vacuumPending = false;
+    rejectPending = false;
+    Object.assign(state, { running: false, elapsed: 0, cycle: 1, cycleCount: 0, picked: 0, placed: 0, rejected: 0,
+      encoder: 0, beltTravel: 0, armSpeed, pendingArmSpeed: null, fault: null, events: [] });
+    loadPlan(next);
+    log('ready', next.plan ? 'Mô hình SCARA sẵn sàng vận hành.' : 'Hai nhánh đã kiểm tra đều thiếu quỹ đạo phù hợp.',
+      next.plan ? 'info' : 'warn');
+    return true;
+  }
+
+  function nextCycle() {
+    const remaining = pendingTime;
+    const requestedArmSpeed = state.pendingArmSpeed;
+    let next;
+    if (requestedArmSpeed !== null) {
+      next = planIntercept(state.beltSpeed, requestedArmSpeed, state.q, state);
+      if (next.plan) {
+        state.armSpeed = requestedArmSpeed;
+        log('recipe', 'Đã áp dụng tốc độ cánh tay cho chu kỳ mới.');
+      } else {
+        log('recipe', 'Tốc độ cánh tay đã chọn chưa có quỹ đạo phù hợp từ tư thế hiện tại.', 'warn');
+      }
+      state.pendingArmSpeed = null;
+    }
+    if (!next?.plan) next = planIntercept(state.beltSpeed, state.armSpeed, state.q, state);
+    if (!next.plan) {
+      state.running = false;
+      loadPlan(next, true);
+      log('guard', 'Không có quỹ đạo chu kỳ tiếp theo từ tư thế hiện tại.', 'warn');
+      return false;
+    }
+    state.cycle += 1;
+    state.cycleCount += 1;
+    loadPlan(next, true, requestedArmSpeed === null);
+    pendingTime = remaining;
+    log('cycle', 'Cấp một phôi mới vào băng tải.');
+    return true;
+  }
+
+  function start() {
+    if (state.running || state.fault) return false;
+    if (state.jogging) {
+      const next = planIntercept(state.beltSpeed, state.armSpeed, state.q, state);
+      if (!next.plan) {
+        state.planning = next.planning;
+        state.comparisonMove = null;
+        log('guard', 'Chưa có quỹ đạo đón vật hợp lệ từ tư thế JOG hiện tại.', 'warn');
+        return false;
+      }
+      loadPlan(next);
+    }
+    if (!plan || (state.time >= state.duration - EPS && !nextCycle())) return false;
+    state.running = true;
+    if (state.phaseIndex < 0) {
+      state.phase = PHASES[0];
+      state.phaseIndex = 0;
+    }
+    log('start', state.time > EPS ? 'Tiếp tục chu kỳ.' : 'Bắt đầu chu kỳ tự động.');
+    return true;
+  }
+
+  function pause() {
+    if (!state.running) return false;
+    state.running = false;
+    pendingTime = 0;
+    log('pause', 'Đã tạm dừng chu kỳ.');
+    return true;
+  }
+
+  function trip(kind) {
+    state.fault = { kind, message: faultMessages[kind], time: state.elapsed };
+    state.running = false;
+    pendingTime = 0;
+    log(kind, faultMessages[kind], 'error');
+  }
+
+  function rejectObject(message) {
+    if (state.object.status !== 'rejected') {
+      state.object.status = 'rejected';
+      state.rejected += 1;
+    }
+    state.queueLength = 0;
+    log('reject', message, 'warn');
+  }
+
+  function updateObject() {
+    const object = state.object;
+    if (state.vacuumOn) {
+      Object.assign(object, poseObject(state.tcp, 'held'));
+      state.target = [...place];
+      return;
+    }
+    if ((captured && released) || object.status === 'placed') return;
+    const [x, y, z, yaw] = conveyorPose(state.beltSpeed, state.time);
+    Object.assign(object, { x, y, z, yaw, visible: x <= beltExit + EPS });
+    state.target = [x, y, z, yaw];
+    if (!state.camera && x >= CAMERA_X - EPS) {
+      state.camera = { x, y, z, yaw, time: state.time, encoder: state.encoder, accepted: !rejectPending };
+      if (rejectPending) {
+        rejectPending = false;
+        rejectObject('Camera phân loại NG. Phôi bị loại khỏi hàng đợi gắp.');
+      } else {
+        state.queueLength = 1;
+        object.status = 'tracked';
+        log('camera', 'Camera chốt tọa độ phôi OK và đưa vào hàng đợi.', 'success');
+      }
+    }
+    if (state.camera?.accepted && object.status === 'tracked') {
+      const encoderDelta = state.encoder - state.camera.encoder;
+      state.target = [state.camera.x + encoderDelta * ENCODER_PITCH, y, z, yaw];
+      state.encoderPositionError = state.target[0] - x;
+    }
+  }
+
+  function updateEvents(sample) {
+    if (state.phaseIndex !== sample.phase) {
+      state.phase = PHASES[sample.phase];
+      state.phaseIndex = sample.phase;
+      if (state.phase === 'tracking' && state.queueLength) {
+        log('tracking', 'Đầu gắp đồng tốc với băng tải.');
+      }
+    }
+    if (!captured && state.time >= plan.captureTime - EPS) {
+      captured = true;
+      if (state.queueLength) {
+        state.queueLength = 0;
+        state.captureError = Math.hypot(state.tcp[0] - state.object.x, state.tcp[1] - state.object.y, state.tcp[2] - state.object.z);
+        const aligned = state.captureError < 0.004 && beltVelocityError(state.q, state.dq, state.beltSpeed) < 0.035;
+        if (vacuumPending || !aligned) {
+          vacuumPending = false;
+          rejectObject(aligned ? 'Không xác nhận được áp suất hút tại điểm bắt.' : 'TCP chưa khớp với phôi ở thời điểm bắt.');
+          trip('vacuum');
+          return;
+        }
+        state.vacuumOn = true;
+        state.picked += 1;
+        Object.assign(state.object, poseObject(state.tcp, 'held'));
+        state.target = [...place];
+        log('capture', 'Đã xác nhận phôi trên giác hút.', 'success');
+      }
+    }
+    if (!released && state.time >= plan.releaseTime - EPS) {
+      released = true;
+      if (state.vacuumOn) {
+        state.vacuumOn = false;
+        state.placed += 1;
+        Object.assign(state.object, poseObject(state.tcp, 'placed'));
+        log('release', 'Đã thả phôi vào khay nhận.', 'success');
+      }
+    }
+  }
+
+  function tick(dt) {
+    if (!state.running || !Number.isFinite(dt) || dt <= 0) return state;
+    pendingTime += Math.min(dt, 0.25);
+    while (state.running && pendingTime >= MAX_STEP - EPS) {
+      if (state.time >= plan.duration - EPS && !nextCycle()) break;
+      const nextEdge = plan.edges.find((time) => time > state.time + EPS) ?? plan.duration;
+      const scanTime = !state.camera ? (CAMERA_X - objectStart[0]) / state.beltSpeed : Infinity;
+      const untilScan = scanTime > state.time + EPS ? scanTime - state.time : Infinity;
+      const h = Math.min(MAX_STEP, nextEdge - state.time, untilScan);
+      const ref = samplePlan(plan, state.time);
+      const previous = state.q;
+      integrate(state, ref, h, integral);
+      if (state.obstacles.length && obstacleClearance(state.q, state.obstacles, geometry, state.vacuumOn).distance <= 0) {
+        state.q = previous;
+        state.dq = [...ZERO];
+        state.ddq = [...ZERO];
+        state.effort = [...ZERO];
+        updateTelemetry(ref);
+        trip('collision');
+        break;
+      }
+      state.time += h;
+      state.elapsed += h;
+      beltTravel += state.beltSpeed * h;
+      state.beltTravel = beltTravel;
+      state.encoder = Math.round(beltTravel / ENCODER_PITCH);
+      pendingTime -= h;
+      const nextRef = samplePlan(plan, state.time);
+      updateTelemetry(nextRef);
+      updateObject();
+      updateEvents(nextRef);
+    }
+    return state;
+  }
+
+  function queueArmSpeed(armSpeed) {
+    if (Math.abs(armSpeed - state.armSpeed) <= EPS) {
+      if (state.pendingArmSpeed !== null) log('recipe', 'Đã hủy thay đổi tốc độ cánh tay.');
+      state.pendingArmSpeed = null;
+      return true;
+    }
+    if (state.pendingArmSpeed !== null && Math.abs(armSpeed - state.pendingArmSpeed) <= EPS) return true;
+    const end = inverseKinematics(home, state.q, state.elbow);
+    if (!end || !planIntercept(state.beltSpeed, armSpeed, end, state).plan) return false;
+    state.pendingArmSpeed = armSpeed;
+    log('recipe', 'Tốc độ cánh tay đã chọn sẽ áp dụng từ chu kỳ kế tiếp.');
+    return true;
+  }
+
+  function configure(options = {}) {
+    if (!options || typeof options !== 'object') return false;
+    const armSpeed = Number(options.armSpeed ?? state.armSpeed);
+    if (!Number.isFinite(armSpeed) || armSpeed < MIN_ARM_SPEED - EPS || armSpeed > MAX_ARM_SPEED + EPS) return false;
+    const changesArmSpeed = Object.hasOwn(options, 'armSpeed');
+    if (state.running || (state.time > EPS && changesArmSpeed)) {
+      if (!changesArmSpeed || Object.keys(options).length !== 1 || state.fault) return false;
+      return queueArmSpeed(armSpeed);
+    }
+    const speed = Number(options.speed ?? state.beltSpeed);
+    const mode = String(options.mode ?? state.mode).toLowerCase();
+    const payload = Number(options.payload ?? state.payload);
+    const obstaclePreset = String(options.obstaclePreset ?? state.obstaclePreset);
+    const objective = String(options.objective ?? state.objective);
+    const profile = String(options.profile ?? state.profile);
+    if (!Number.isFinite(speed) || speed < 0.05 - EPS || speed > 0.14 + EPS
+        || !['pid', 'ctc'].includes(mode) || !Number.isFinite(payload) || payload < 0 || payload > 1.5
+        || !Object.hasOwn(obstaclePresets, obstaclePreset) || !['travel', 'energy'].includes(objective)
+        || !['quintic', 's-curve'].includes(profile)
+        || (options.guardEnabled !== undefined && typeof options.guardEnabled !== 'boolean')) return false;
+    const differsArmSpeed = Math.abs(armSpeed - state.armSpeed) > EPS;
+    const differsPlanner = obstaclePreset !== state.obstaclePreset || objective !== state.objective
+      || profile !== state.profile;
+    if (Math.abs(speed - state.beltSpeed) > EPS || differsArmSpeed || differsPlanner || payload !== state.payload) {
+      if (state.vacuumOn || state.fault || state.time > EPS) return false;
+      const obstacles = obstaclePresets[obstaclePreset];
+      const keepPose = state.jogging || state.elapsed > EPS;
+      if (keepPose && obstacleClearance(state.q, obstacles, geometry).distance < CLEARANCE_LIMIT) {
+        log('guard', 'Tư thế hiện tại không đủ khoảng hở để đặt trụ này.', 'warn');
+        return false;
+      }
+      const next = planIntercept(speed, armSpeed, keepPose ? state.q : null, { obstacles, objective, profile, payload });
+      state.beltSpeed = speed;
+      state.armSpeed = armSpeed;
+      state.obstaclePreset = obstaclePreset;
+      state.obstacles = obstacles;
+      state.objective = objective;
+      state.profile = profile;
+      loadPlan(next, keepPose);
+      log('recipe', next.plan ? 'Đã lập lại quỹ đạo theo thiết lập đã chọn.'
+        : 'Chưa có nhánh khả thi cho thiết lập đã chọn.', next.plan ? 'info' : 'warn');
+    }
+    if (mode !== state.mode) integral = [...ZERO];
+    state.mode = mode;
+    state.payload = payload;
+    if (options.guardEnabled !== undefined) state.guardEnabled = options.guardEnabled;
+    return true;
+  }
+
+  function inject(request) {
+    const names = { 'e-stop': 'estop', emergency: 'estop', camera: 'reject', ng: 'reject' };
+    const kind = names[request] ?? request;
+    if (kind === 'reject') {
+      if (state.camera?.accepted && !captured && state.object.status === 'tracked') {
+        state.camera.accepted = false;
+        rejectObject('Camera phân loại lại phôi thành NG.');
+      } else {
+        rejectPending = true;
+        log('rejectPending', 'Camera sẽ đánh dấu NG ở lượt kiểm tra tiếp theo.', 'warn');
+      }
+      return true;
+    }
+    if (!Object.hasOwn(faultMessages, kind) || state.fault) return false;
+    if (kind === 'vacuum') {
+      if (!state.vacuumOn) {
+        vacuumPending = true;
+        log('vacuumPending', 'Đã mô phỏng mất áp ở lần bật giác hút tiếp theo.', 'warn');
+        return true;
+      }
+      state.vacuumOn = false;
+      released = true;
+      state.object.z = 0.03;
+      rejectObject('Phôi rơi ngoài khay nhận do mất áp.');
+    }
+    trip(kind);
+    return true;
+  }
+
+  function clearFault() {
+    if (!state.fault && !vacuumPending) return false;
+    state.fault = null;
+    vacuumPending = false;
+    log('resetFault', 'Đã xóa lỗi. Có thể chạy tiếp.', 'success');
+    return true;
+  }
+
+  function jog(axis, delta) {
+    if (state.running || state.fault || state.vacuumOn || !Number.isInteger(axis)
+        || axis < 0 || axis > 3 || !Number.isFinite(delta) || !delta) return false;
+    const q = state.q.map((value, i) => i === axis ? value + delta : value);
+    if (!inside(q)) {
+      log('guard', 'Lệnh JOG vượt giới hạn cơ khí của khớp.', 'warn');
+      return false;
+    }
+    if (state.obstacles.length) {
+      const steps = Math.max(12, Math.ceil(Math.abs(delta) / (axis === 2 ? 0.002 : 0.01)));
+      for (let i = 1; i <= steps; i += 1) {
+        const step = state.q.map((value, j) => j === axis ? value + delta * i / steps : value);
+        if (obstacleClearance(step, state.obstacles, geometry).distance < CLEARANCE_LIMIT) {
+          log('guard', 'Lệnh JOG bị chặn vì thiếu khoảng hở với trụ.', 'warn');
+          return false;
+        }
+      }
+    }
+    if (state.guardEnabled) {
+      if (axis === 1 && Math.sign(q[1]) !== Math.sign(state.q[1])) {
+        log('guard', 'Lệnh JOG đi xuyên qua cấu hình kỳ dị.', 'warn');
+        return false;
+      }
+      for (let i = 1; i <= 12; i += 1) {
+        const step = state.q.map((value, j) => j === axis ? value + delta * i / 12 : value);
+        const [x, y, z] = forwardKinematics(step);
+        const lowBelt = x >= 0.14 && x <= beltExit && y >= 0.105 && y <= 0.195 && z < 0.113;
+        const lowTray = x >= 0.12 && x <= 0.26 && y >= -0.25 && y <= -0.13 && z < 0.11;
+        if (Math.abs(Math.sin(step[1])) < SAFE_ELBOW || lowBelt || lowTray) {
+          log('guard', 'Lệnh JOG bị chặn bởi vùng bảo vệ hoặc biên kỳ dị.', 'warn');
+          return false;
+        }
+      }
+    }
+    state.q = q.map((value, i) => clamp(value, lower[i], upper[i]));
+    state.dq = [...ZERO];
+    state.ddq = [...ZERO];
+    state.effort = [...ZERO];
+    state.jogging = true;
+    updateTelemetry(resting(state.q));
+    if (state.planning.selected === null) {
+      const preview = planIntercept(state.beltSpeed, state.armSpeed, state.q, state);
+      state.planning = preview.planning;
+      state.comparisonMove = preview.plan?.comparisonMove ?? null;
+    }
+    return true;
+  }
+
+  reset();
+  return { state, tick, start, pause, reset, configure, inject, clearFault, jog };
+}

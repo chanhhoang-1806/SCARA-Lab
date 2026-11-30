@@ -1,0 +1,369 @@
+import { createSimulation } from './simulation.mjs';
+import { createTelemetry } from './telemetry.mjs';
+import { workspaceBounds } from './workspace.mjs';
+import { createPlanningPanel } from './planning-panel.mjs';
+
+const $ = (id) => document.getElementById(id);
+const sim = createSimulation();
+const { state } = sim;
+const telemetry = createTelemetry($('telemetry-canvas'));
+const operationPanel = $('operation-panel');
+const stage = $('view-stage');
+const startButton = $('start-pause');
+const startButtons = [startButton, $('stage-start')];
+const speed = $('belt-speed');
+const armSpeed = $('arm-speed');
+const armSpeedHelp = $('arm-speed-help');
+const mode = $('controller-mode');
+const payload = $('payload');
+const statePill = $('system-state');
+const steps = [...$('pipeline').children];
+const jogButtons = [...document.querySelectorAll('[data-axis]')];
+const viewButtons = [...document.querySelectorAll('[data-view]')];
+const workspaceButton = $('workspace-toggle');
+const showWorkspace = $('show-workspace');
+const metricButtons = [...document.querySelectorAll('[data-metric]')];
+const panelButtons = [...document.querySelectorAll('[data-panel]')];
+const log = $('event-log');
+
+const formats = [0, 1, 2, 3].map((digits) => new Intl.NumberFormat('vi-VN', {
+  minimumFractionDigits: digits, maximumFractionDigits: digits,
+}));
+const format = (value, digits = 0) => formats[digits].format(value);
+const phaseNames = {
+  ready: ['Chờ lệnh', -1],
+  transit: ['Di chuyển tới băng', 0],
+  approach: ['Hạ đầu gắp', 0],
+  tracking: ['Đồng tốc với vật', 1],
+  lift: ['Nâng vật', 2],
+  transfer: ['Chuyển tới khay', 2],
+  lower: ['Hạ tới vị trí thả', 3],
+  release: ['Nhả vật', 3],
+  retreat: ['Về vị trí chờ', 4],
+};
+const objectNames = {
+  incoming: 'Chờ phát hiện', tracked: 'Đã phát hiện · OK', held: 'Đang được gắp',
+  placed: 'Đã đặt vào khay', rejected: 'Phế phẩm · NG',
+};
+const jointLegend = $('trace-legend').innerHTML;
+let lastEvent = null;
+let scene = null;
+let selectedView = 'overview';
+let workspaceVisible = false;
+let lastFrame = null;
+let lastReadout = 0;
+let notice = '';
+
+function write(element, value) {
+  if (element.textContent !== value) element.textContent = value;
+}
+
+function writeNumber(id, value) {
+  const text = $(id).firstChild;
+  const formatted = value + '\u00a0';
+  if (text.data !== formatted) text.data = formatted;
+}
+
+function showArmPercent(percent) {
+  const label = format(percent) + '%';
+  write($('arm-speed-label'), label);
+  if (armSpeed.getAttribute('aria-valuetext') !== label) armSpeed.setAttribute('aria-valuetext', label);
+}
+
+function syncArmSpeed() {
+  armSpeed.value = String(Math.round(100 * (state.pendingArmSpeed ?? state.armSpeed)));
+  showArmPercent(armSpeed.valueAsNumber);
+}
+
+function renderEvents() {
+  const latest = state.events.at(-1);
+  if (lastEvent === latest) return;
+  lastEvent = latest;
+  const rows = state.events.slice(-10).reverse().map((event) => {
+    const row = document.createElement('li');
+    if (event.level === 'error') row.classList.add('danger-event');
+    const stamp = document.createElement('time');
+    stamp.textContent = format(event.time, 2) + ' s';
+    const message = document.createElement('span');
+    message.textContent = event.message;
+    row.append(stamp, message);
+    return row;
+  });
+  log.replaceChildren(...rows);
+  log.scrollTop = 0;
+}
+
+function renderUI() {
+  const alarm = Boolean(state.fault);
+  const blockedPlan = !state.running && state.planning?.selected === null;
+  const ready = !state.running && state.time < 1e-7 && !alarm;
+  const inspect = !state.running && !alarm && !state.vacuumOn;
+  const status = alarm ? 'Đang liên động' : state.running ? 'Đang chạy'
+    : blockedPlan ? 'Chưa có quỹ đạo' : ready ? 'Sẵn sàng' : 'Tạm dừng';
+  statePill.dataset.state = alarm ? 'fault' : state.running ? 'running' : ready && !blockedPlan ? 'ready' : 'paused';
+  write(statePill.querySelector('span'), status);
+  write($('stage-status'), alarm ? 'LIÊN ĐỘNG' : state.running ? 'ĐANG CHẠY'
+    : blockedPlan ? 'CHƯA CÓ QUỸ ĐẠO' : ready ? 'CHỜ BẮT ĐẦU' : 'TẠM DỪNG');
+  $('stage-lamp').className = alarm ? 'fault' : state.running ? 'running' : '';
+  writeNumber('cycle-clock', format(state.time, 2));
+  writeNumber('readout-speed', format(state.running ? state.beltSpeed : 0, 3));
+  writeNumber('readout-encoder', format(state.encoder));
+  writeNumber('readout-placed', format(state.placed));
+  writeNumber('readout-error', Number.isFinite(state.velocityError) ? format(1000 * state.velocityError, 3) : '—');
+
+  const startLabel = state.running ? 'Tạm dừng' : state.time > 1e-7 ? 'Chạy tiếp' : 'Chạy tự động';
+  for (const button of startButtons) {
+    write(button.querySelector('span'), startLabel);
+    button.querySelector('use').setAttribute('href', state.running ? '#i-pause' : '#i-play');
+    button.disabled = alarm || blockedPlan;
+  }
+  write($('control-description'), notice || (state.running
+    ? 'Chu kỳ tự động đang chạy.'
+    : alarm ? 'Khôi phục liên động để chạy tiếp.'
+      : blockedPlan ? 'Mở Lập quỹ đạo để xem nhánh bị loại.' : 'Khởi động chu kỳ gắp tự động.'));
+  speed.disabled = !ready;
+  armSpeed.disabled = alarm;
+  mode.disabled = !ready;
+  payload.disabled = !ready;
+  if (document.activeElement !== speed || speed.disabled) {
+    speed.value = state.beltSpeed;
+    write($('speed-label'), format(state.beltSpeed, 3) + ' m/s');
+  }
+  if (document.activeElement !== armSpeed || armSpeed.disabled) syncArmSpeed();
+  const pendingSpeed = state.pendingArmSpeed != null;
+  armSpeedHelp.classList.toggle('is-pending', pendingSpeed);
+  write(armSpeedHelp, pendingSpeed
+    ? 'Lượt này dùng ' + format(100 * state.armSpeed) + '%. Mức mới áp dụng từ chu kỳ sau.'
+    : 'Áp dụng ngay khi sẵn sàng hoặc từ chu kỳ sau.');
+  mode.value = state.mode;
+  payload.value = state.payload;
+
+  const [phase, activeStep] = phaseNames[state.phase] ?? phaseNames.ready;
+  write($('phase-count'), state.phase === 'ready' ? phase : 'Lượt ' + state.cycle + ' · ' + phase);
+  steps.forEach((step, index) => {
+    step.classList.toggle('current', index === activeStep);
+    step.classList.toggle('past', index < activeStep);
+    if (index === activeStep) step.setAttribute('aria-current', 'step');
+    else step.removeAttribute('aria-current');
+  });
+  $('fault-indicator').classList.toggle('alarm', alarm);
+  write($('fault-indicator'), alarm ? 'Có cảnh báo' : 'Bình thường');
+  $('inject').disabled = alarm;
+  $('estop').disabled = alarm;
+  $('acknowledge').disabled = !alarm && !state.pendingVacuum;
+  $('fault-detail').hidden = !alarm;
+  write($('fault-detail'), state.fault?.message ?? '');
+  write($('object-state'), objectNames[state.object.status] ?? 'Đang cấp phôi');
+  write($('queue-count'), format(state.queueLength));
+  write($('reject-count'), format(state.rejected));
+  write($('camera-target'), state.camera?.accepted && !state.vacuumOn && state.object.status === 'tracked'
+    ? format(state.target[0] * 1000, 1) + ' mm' : '—');
+  renderEvents();
+
+  jogButtons.forEach((button) => { button.disabled = !inspect; });
+  state.q.forEach((angle, axis) => {
+    const value = axis === 2 ? 1000 * angle : 180 * angle / Math.PI;
+    write($('joint-' + axis), format(value, 1) + (axis === 2 ? ' mm' : '°'));
+  });
+  const closeToSingularity = state.singularity.near;
+  $('singularity-status').classList.toggle('warning', closeToSingularity);
+  write($('singularity-status'), closeToSingularity ? 'Gần kỳ dị' : 'Jacobian đủ hạng');
+  planner.render(state, ready);
+}
+
+function draw() {
+  if (operationPanel.hidden) return;
+  scene?.update(state);
+  telemetry.render();
+}
+
+function refresh() {
+  renderUI();
+  draw();
+}
+
+function toggleRun() {
+  notice = '';
+  if (state.running) sim.pause();
+  else if (!sim.start()) notice = 'Chưa có chuyển động hợp lệ từ tư thế hiện tại.';
+  refresh();
+}
+for (const button of startButtons) button.addEventListener('click', toggleRun);
+
+$('reset').addEventListener('click', () => {
+  if (!sim.reset()) return;
+  notice = '';
+  lastFrame = null;
+  telemetry.clear();
+  $('download-trace').disabled = true;
+  refresh();
+});
+
+speed.addEventListener('input', () => write($('speed-label'), format(Number(speed.value), 3) + ' m/s'));
+function reconfigure(options) {
+  notice = sim.configure(options) ? '' : 'Không thể áp dụng thông số ở tư thế hiện tại.';
+  speed.value = state.beltSpeed;
+  write($('speed-label'), format(state.beltSpeed, 3) + ' m/s');
+  refresh();
+}
+speed.addEventListener('change', () => reconfigure({ speed: Number(speed.value) }));
+armSpeed.addEventListener('input', () => showArmPercent(armSpeed.valueAsNumber));
+armSpeed.addEventListener('change', () => {
+  reconfigure({ armSpeed: armSpeed.valueAsNumber / 100 });
+  syncArmSpeed();
+});
+mode.addEventListener('change', () => reconfigure({ mode: mode.value }));
+payload.addEventListener('change', () => reconfigure({ payload: Number(payload.value) }));
+
+$('inject').addEventListener('click', () => {
+  sim.inject($('fault-menu').value);
+  refresh();
+});
+$('estop').addEventListener('click', () => {
+  notice = '';
+  sim.inject('estop');
+  refresh();
+});
+$('acknowledge').addEventListener('click', () => {
+  sim.clearFault();
+  refresh();
+});
+
+$('jog-controls').addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-axis]');
+  if (!button) return;
+  const axis = Number(button.dataset.axis);
+  const step = axis === 2 ? .005 : 5 * Math.PI / 180;
+  if (!sim.jog(axis, Number(button.dataset.direction) * step)) {
+    write($('jog-help'), state.events.at(-1)?.message ?? 'Trạm chưa cho phép chạy tay.');
+  } else {
+    write($('jog-help'), 'Bước chạy tay 5° hoặc 5 mm cho khớp trượt.');
+  }
+  refresh();
+});
+
+function chooseView(name) {
+  selectedView = name;
+  for (const button of viewButtons) {
+    const active = button.dataset.view === name;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
+  scene?.setView(name === 'top' && workspaceVisible ? 'workspace' : name);
+}
+
+function setWorkspaceVisible(visible) {
+  workspaceVisible = visible;
+  workspaceButton.classList.toggle('active', visible);
+  workspaceButton.setAttribute('aria-pressed', String(visible));
+  $('workspace-legend').hidden = !visible;
+  scene?.setWorkspaceVisible(visible);
+}
+
+for (const button of viewButtons) button.addEventListener('click', () => chooseView(button.dataset.view));
+workspaceButton.addEventListener('click', () => {
+  setWorkspaceVisible(!workspaceVisible);
+  if (selectedView === 'top') chooseView('top');
+});
+
+$('fullscreen').addEventListener('click', async () => {
+  if (document.fullscreenElement) await document.exitFullscreen();
+  else if (stage.requestFullscreen) await stage.requestFullscreen().catch(() => {});
+});
+function openPanel(name) {
+  operationPanel.hidden = name !== 'operation';
+  $('engineering-panel').hidden = !operationPanel.hidden;
+  for (const button of panelButtons) {
+    const active = button.dataset.panel === name;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
+  if (!operationPanel.hidden) {
+    scene?.resize();
+    refresh();
+  }
+}
+for (const button of panelButtons) button.addEventListener('click', () => openPanel(button.dataset.panel));
+function openPlanner() {
+  openPanel('engineering');
+  $('planning').scrollIntoView({ block: 'start' });
+  $('planning-title').focus({ preventScroll: true });
+}
+$('open-planner').addEventListener('click', openPlanner);
+showWorkspace.addEventListener('click', () => {
+  openPanel('operation');
+  setWorkspaceVisible(true);
+  chooseView('top');
+  stage.scrollIntoView({ block: 'nearest' });
+  workspaceButton.focus({ preventScroll: true });
+});
+
+for (const button of metricButtons) {
+  button.addEventListener('click', () => {
+    metricButtons.forEach((candidate) => candidate.setAttribute('aria-pressed', String(candidate === button)));
+    const metric = button.dataset.metric;
+    telemetry.setMetric(metric);
+    $('trace-legend').innerHTML = metric === 'tracking'
+      ? '<span><i></i>Sai số TCP · mm</span><span><i></i>Sai số vận tốc với băng · mm/s</span>'
+      : jointLegend;
+    telemetry.render();
+  });
+}
+$('download-trace').addEventListener('click', () => telemetry.download());
+
+async function loadView() {
+  try {
+    const { createScene } = await import('./scene.mjs');
+    scene = createScene($('scene-canvas'));
+    setWorkspaceVisible(workspaceVisible);
+    chooseView(selectedView);
+    draw();
+  } catch (error) {
+    const info = $('scene-error');
+    info.hidden = false;
+    workspaceButton.disabled = true;
+    showWorkspace.disabled = true;
+    $('preview-path').disabled = true;
+    write(info, 'Không mở được cảnh 3D. Thử trình duyệt hỗ trợ tăng tốc WebGL. Điều khiển và đồ thị vẫn hoạt động.');
+    console.error('Không khởi tạo được cảnh SCARA', error);
+  }
+}
+
+function animate(now) {
+  const dt = lastFrame === null ? 0 : Math.min(.06, (now - lastFrame) / 1000);
+  lastFrame = now;
+  if (state.running && dt > 0) {
+    sim.tick(dt);
+    telemetry.push(state);
+    if (state.elapsed > .08) $('download-trace').disabled = false;
+    draw();
+  }
+  if (now - lastReadout > 82) {
+    renderUI();
+    lastReadout = now;
+  }
+  requestAnimationFrame(animate);
+}
+
+const planner = createPlanningPanel({
+  onConfigure: reconfigure,
+  onPreview() {
+    openPanel('operation');
+    chooseView('overview');
+    stage.scrollIntoView({ block: 'nearest' });
+  },
+});
+refresh();
+const mm = (meters, digits) => format(1000 * meters, digits);
+const limitsText = (min, minDigits, max, maxDigits) => mm(min, minDigits) + '–' + mm(max, maxDigits) + ' mm';
+const { innerRadius, outerRadius, zMin, zMax, fullCircleRadius } = workspaceBounds;
+write($('reach-radii'), limitsText(innerRadius, 1, outerRadius, 0));
+write($('reach-height'), limitsText(zMin, 0, zMax, 0));
+write($('reach-full'), limitsText(innerRadius, 1, fullCircleRadius, 1));
+if (location.hash === '#workspace') {
+  openPanel('engineering');
+  requestAnimationFrame(() => $('workspace').scrollIntoView({ block: 'start' }));
+}
+if (location.hash === '#planning') requestAnimationFrame(openPlanner);
+loadView();
+requestAnimationFrame(animate);

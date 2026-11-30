@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Mô phỏng 3D SCARA RRPR gắp vật trên băng tải cho đồ án Kỹ thuật Robot EE3065.">
+  <meta name="theme-color" content="#142332">
+  <title>SCARA Lab · Dây chuyền gắp trên băng tải</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-brand" viewBox="0 0 24 24"><path d="M4 18h7m-5 0v-5l5-5 5 3m-7-3a2 2 0 1 0 4 0 2 2 0 0 0-4 0m5 3h4v3m0 0v2m-2 2 2-2 2 2"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14" stroke-width="3"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 6m-2-6V5m0 6h6"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><path d="M7 7h10v10H7z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3zM4 8l8 4 8-4m-8 4v9"/></symbol>
+    <symbol id="i-top" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M9 9v11"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="5" cy="17" r="2"/><circle cx="19" cy="7" r="2"/><path d="M7 17h6a3 3 0 0 0 0-6h-2a2 2 0 0 1 0-4h6"/></symbol>
+    <symbol id="i-workspace" viewBox="0 0 24 24"><path d="M17 7a7 7 0 1 0 0 10l-3-3a3 3 0 1 1 0-4z"/><path d="M12 2v3m0 14v3m7-10h3"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/></symbol>
+    <symbol id="i-max" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5m-5 11h5v-5M4 15v5h5"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 4v16h16M7 15l4-5 3 2 5-6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand"><span class="brand-icon"><svg><use href="#i-brand"/></svg></span><span>SCARA<span class="brand-accent"> LAB</span></span></div>
+      <nav class="main-tabs" aria-label="Phân hệ mô phỏng">
+        <button type="button" class="nav-btn active" data-panel="operation" aria-pressed="true">Vận hành</button>
+        <button type="button" class="nav-btn" data-panel="engineering" aria-pressed="false">Thông số &amp; kết quả</button>
+      </nav>
+      <div class="topbar-context"><span class="context-light"></span> EE3065 <span class="topbar-divider"></span> Mô phỏng</div>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <noscript><p class="notice notice-danger">Bật JavaScript để chạy mô phỏng.</p></noscript>
+    <section id="operation-panel">
+      <div class="page-head">
+        <div><p class="eyebrow">KỸ THUẬT ROBOT · EE3065</p><h1>Dây chuyền SCARA</h1><p class="page-desc">Đón và gắp vật trên băng tải chuyển động với robot SCARA RRPR 4 bậc tự do.</p></div>
+        <span class="state-pill" id="system-state" data-state="ready" role="status"><i></i><span>Sẵn sàng</span></span>
+      </div>
+      <div class="workcell-grid">
+        <section class="card view-card" aria-labelledby="view-title">
+          <div class="card-head view-head"><div><h2 id="view-title">Trạm gắp 3D</h2><p>Mô hình động học · hệ trục robot</p></div>
+            <div class="view-tools" aria-label="Điều khiển cảnh 3D">
+              <button class="view-btn active" type="button" data-view="overview" aria-pressed="true" title="Góc nhìn toàn cảnh"><svg><use href="#i-box"/></svg><span>Toàn cảnh</span></button>
+              <button class="view-btn" type="button" data-view="top" aria-pressed="false" title="Nhìn từ trên xuống"><svg><use href="#i-top"/></svg><span>Từ trên</span></button>
+              <button class="view-btn" type="button" data-view="camera" aria-pressed="false" title="Nhìn khu vực camera"><svg><use href="#i-camera"/></svg><span>Camera</span></button>
+              <button class="view-btn" type="button" id="workspace-toggle" aria-pressed="false" aria-label="Vùng làm việc" title="Bật hoặc tắt vùng làm việc"><svg><use href="#i-workspace"/></svg><span>Vùng làm việc</span></button>
+              <span class="view-divider"></span>
+              <button class="icon-btn quiet" type="button" id="fullscreen" aria-label="Phóng to trạm 3D" title="Phóng to trạm 3D"><svg><use href="#i-max"/></svg></button>
+            </div>
+          </div>
+          <div class="view-stage" id="view-stage">
+            <canvas id="scene-canvas" aria-label="Trạm 3D gồm robot SCARA, băng tải, camera và vị trí thả"></canvas>
+            <div class="stage-marker"><span id="stage-lamp"></span><span id="stage-status">CHỜ BẮT ĐẦU</span></div>
+            <button type="button" class="button stage-action" id="stage-start"><svg><use href="#i-play"/></svg><span>Chạy tự động</span></button>
+            <div class="stage-time"><span>THỜI GIAN CHU KỲ</span><strong id="cycle-clock">0,00 <small>s</small></strong></div>
+            <div class="stage-footer"><span><i class="stage-swatch robot"></i> Robot</span><span><i class="stage-swatch object"></i> Vật gắp</span><span><i class="stage-swatch vision"></i> Vùng quét</span><span id="workspace-legend" hidden><i class="stage-swatch reach"></i> Vùng TCP</span></div>
+            <p class="stage-hint">Kéo để xoay · Cuộn để thu phóng</p>
+            <p id="scene-error" class="scene-error" hidden></p>
+          </div>
+          <div class="readouts">
+            <div><span>Băng tải</span><strong id="readout-speed">0,090 <small>m/s</small></strong></div>
+            <div><span>Xung encoder</span><strong id="readout-encoder">0 <small>xung</small></strong></div>
+            <div><span>Đã đặt vật</span><strong id="readout-placed">0 <small>vật</small></strong></div>
+            <div><span>Sai số đồng tốc</span><strong id="readout-error">— <small>mm/s</small></strong></div>
+          </div>
+        </section>
+
+        <div class="side-column">
+          <section class="card controls-card" aria-labelledby="control-title">
+            <div class="card-head"><div><h2 id="control-title">Điều khiển</h2><p id="control-description">Khởi động chu kỳ gắp tự động.</p></div><svg class="head-icon" aria-hidden="true"><use href="#i-brand"/></svg></div>
+            <div class="card-body">
+              <div class="control-main">
+                <button type="button" class="button primary" id="start-pause"><svg><use href="#i-play"/></svg><span>Chạy tự động</span></button>
+                <button type="button" class="button secondary icon-btn" id="reset" aria-label="Đặt lại mô phỏng" title="Đặt lại mô phỏng"><svg><use href="#i-reset"/></svg></button>
+              </div>
+              <div class="slider-group">
+                <label for="belt-speed">Vận tốc băng tải</label><output for="belt-speed" id="speed-label">0,090 m/s</output>
+                <input id="belt-speed" type="range" min="0.05" max="0.14" step="0.005" value="0.09" aria-describedby="speed-help">
+                <span id="speed-help" class="slider-hint">Thay đổi khi trạm ở trạng thái sẵn sàng.</span>
+              </div>
+              <div class="slider-group arm-speed-control">
+                <label for="arm-speed">Tốc độ cánh tay</label><output for="arm-speed" id="arm-speed-label">100%</output>
+                <input id="arm-speed" type="range" min="80" max="125" step="5" value="100" aria-valuetext="100%" aria-describedby="arm-speed-help">
+                <span id="arm-speed-help" class="slider-hint" aria-live="polite">Áp dụng ngay khi sẵn sàng hoặc từ chu kỳ sau.</span>
+              </div>
+              <div class="setup-row">
+                <label>Bộ điều khiển<span class="select-wrap"><select id="controller-mode"><option value="ctc">CTC</option><option value="pid">PID + bù trọng lực</option></select></span></label>
+                <label>Tải gắp<span class="select-wrap"><select id="payload"><option value="1.5">1,5 kg</option><option value="0">0 kg</option></select></span></label>
+              </div>
+              <div class="progress-head"><span>Chu kỳ</span><span id="phase-count">Chờ lệnh</span></div>
+              <div class="pipeline" id="pipeline" aria-label="Tiến độ chu kỳ">
+                <div data-step="0"><span></span>Tiếp cận</div><div data-step="1"><span></span>Đồng tốc</div><div data-step="2"><span></span>Chuyển</div><div data-step="3"><span></span>Thả</div>
+              </div>
+              <div class="planner-shortcut">
+                <button class="button secondary" id="open-planner" type="button"><svg><use href="#i-route"/></svg><span>Lập quỹ đạo</span></button>
+                <span id="planning-quick-summary"></span>
+              </div>
+            </div>
+          </section>
+
+          <section class="card safety-card" aria-labelledby="safety-title">
+            <div class="card-head"><div><h2 id="safety-title">Sự cố mô phỏng</h2><p>Dừng khẩn và thử lỗi trong chu kỳ gắp</p></div><span id="fault-indicator">Bình thường</span></div>
+            <div class="card-body">
+              <div class="fault-actions">
+                <label class="sr-only" for="fault-menu">Tình huống cần mô phỏng</label>
+                <div class="select-wrap"><select id="fault-menu"><option value="vacuum">Mất tín hiệu kẹp</option><option value="reject">Camera phát hiện NG</option></select></div>
+                <button type="button" class="button secondary" id="inject">Thử lỗi</button>
+              </div>
+              <div class="fault-actions">
+                <button type="button" class="button danger" id="estop"><svg><use href="#i-stop"/></svg><span>Dừng khẩn</span></button>
+                <button type="button" class="button secondary" id="acknowledge" disabled>Khôi phục</button>
+              </div>
+              <p class="fault-detail" id="fault-detail" aria-live="polite" hidden></p>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <div class="monitor-grid">
+        <section class="card telemetry-card" aria-labelledby="telemetry-title">
+          <div class="card-head"><div><h2 id="telemetry-title">Đồ thị theo thời gian</h2><p>Tín hiệu khớp và sai số bám trong mô phỏng web</p></div><button type="button" class="button secondary" id="download-trace" disabled><svg><use href="#i-download"/></svg><span>CSV</span></button></div>
+          <div class="card-body">
+            <div class="metric-tabs" aria-label="Tín hiệu đồ thị">
+              <button type="button" data-metric="position" aria-pressed="true">Vị trí</button><button type="button" data-metric="velocity" aria-pressed="false">Vận tốc</button><button type="button" data-metric="acceleration" aria-pressed="false">Gia tốc</button><button type="button" data-metric="tracking" aria-pressed="false">Bám vật</button>
+            </div>
+            <div class="chart-host"><canvas id="telemetry-canvas" aria-label="Đồ thị quỹ đạo SCARA theo thời gian"></canvas></div>
+            <div class="chart-legend" id="trace-legend"><span><i></i>J1 · Vai</span><span><i></i>J2 · Khuỷu</span><span><i></i>J3 · Trượt</span><span><i></i>J4 · Cổ tay</span></div>
+          </div>
+        </section>
+
+        <section class="card sensor-card" aria-labelledby="sensor-title">
+          <div class="card-head"><div><h2 id="sensor-title">Camera &amp; sự kiện</h2><p>Phát hiện vật và theo dõi encoder</p></div><svg class="head-icon" aria-hidden="true"><use href="#i-camera"/></svg></div>
+          <div class="card-body">
+            <dl class="sensor-list">
+              <div><dt>Vật trên băng</dt><dd id="object-state">Chờ phát hiện</dd></div>
+              <div><dt>Hàng đợi FIFO</dt><dd id="queue-count">0</dd></div>
+              <div><dt>Tọa độ vật từ encoder · X</dt><dd id="camera-target">—</dd></div>
+              <div><dt>Đã loại (NG)</dt><dd id="reject-count">0</dd></div>
+            </dl>
+            <ol class="event-log" id="event-log" aria-label="Nhật ký sự kiện"><li class="event-placeholder">Chưa có sự kiện.</li></ol>
+          </div>
+        </section>
+      </div>
+
+      <section class="card jog-card" aria-labelledby="jog-title">
+        <div class="card-head"><div><h2 id="jog-title">Chạy tay theo khớp</h2><p id="jog-help">Chỉnh từng khớp ở trạng thái sẵn sàng.</p></div><span id="singularity-status" class="soft-pill">Jacobian đủ hạng</span></div>
+        <div class="jog-grid" id="jog-controls">
+          <div class="jog-axis"><span>J1 <small>Vai</small></span><strong id="joint-0">—</strong><div><button type="button" data-axis="0" data-direction="-1" aria-label="Giảm J1">−</button><button type="button" data-axis="0" data-direction="1" aria-label="Tăng J1">+</button></div></div>
+          <div class="jog-axis"><span>J2 <small>Khuỷu</small></span><strong id="joint-1">—</strong><div><button type="button" data-axis="1" data-direction="-1" aria-label="Giảm J2">−</button><button type="button" data-axis="1" data-direction="1" aria-label="Tăng J2">+</button></div></div>
+          <div class="jog-axis"><span>J3 <small>Trượt</small></span><strong id="joint-2">—</strong><div><button type="button" data-axis="2" data-direction="-1" aria-label="Giảm J3">−</button><button type="button" data-axis="2" data-direction="1" aria-label="Tăng J3">+</button></div></div>
+          <div class="jog-axis"><span>J4 <small>Cổ tay</small></span><strong id="joint-3">—</strong><div><button type="button" data-axis="3" data-direction="-1" aria-label="Giảm J4">−</button><button type="button" data-axis="3" data-direction="1" aria-label="Tăng J4">+</button></div></div>
+        </div>
+      </section>
+    </section>
+
+    <section id="engineering-panel" hidden>
+      <div class="page-head"><div><p class="eyebrow">KỸ THUẬT ROBOT · EE3065</p><h1>Thông số &amp; kết quả</h1><p class="page-desc">Hình học SCARA, trình tự đồng tốc và dữ liệu kiểm chứng trong MATLAB R2025a.</p></div></div>
+      <div class="engineering-grid">
+        <section class="card workspace-card" id="workspace" aria-labelledby="workspace-title">
+          <div class="card-head">
+            <div><h2 id="workspace-title">Không gian làm việc (workspace)</h2><p>Vùng đầu gắp (TCP) có thể tới trong hệ tọa độ gắn với đế.</p></div>
+            <button type="button" class="button secondary" id="show-workspace"><svg><use href="#i-workspace"/></svg><span>Xem vùng trên mô hình</span></button>
+          </div>
+          <div class="card-body reach-details">
+            <div>
+              <dl class="reach-limits">
+                <div><dt>Bán kính đến TCP</dt><dd id="reach-radii">—</dd></div>
+                <div><dt>Cao độ TCP theo Z</dt><dd id="reach-height">—</dd></div>
+                <div><dt>Vành đủ 360°</dt><dd id="reach-full">—</dd></div>
+              </dl>
+              <p class="formula">r² = L₁² + L₂² + 2L₁L₂ cos q₂<br>Z<sub>TCP</sub> = H₀ − q₃ − L₄</p>
+            </div>
+            <div class="reach-explanation prose">
+              <p>Nhìn từ trên, vùng làm việc có <strong>lỗ trống quanh đế</strong> vì khuỷu chỉ gập tới ±140°. Phần vành ngoài khuyết về phía sau do vai giới hạn ±135°. Ở biên xa nhất 450 mm, tay duỗi thẳng, tạo cấu hình kỳ dị.</p>
+              <p>Khớp trượt J3 đưa TCP lên xuống trong dải cao độ. J4 đổi hướng yaw của đầu gắp. Với băng tải đặt ở <strong>Y = 150 mm</strong>, TCP bám phôi tại <strong>Z = 128 mm</strong>. Khi cả hai tốc độ ở mức mặc định, đoạn đồng tốc chạy từ X = 278 mm đến X = 305 mm, bên trong vùng làm việc.</p>
+              <p class="reach-note">Vùng hiển thị xét giới hạn hình học của khớp. Khi chọn quỹ đạo, kiểm tra riêng va chạm và khoảng cách tới kỳ dị.</p>
+            </div>
+          </div>
+        </section>
+        <section class="card planning-card" id="planning" aria-labelledby="planning-title">
+          <div class="card-head">
+            <div><h2 id="planning-title" tabindex="-1">Chọn nhánh và tránh trụ</h2><p>So sánh hai nghiệm IK trước khi gắp trên băng tải.</p></div>
+            <button class="button secondary" type="button" id="preview-path"><svg><use href="#i-box"/></svg><span>Xem trên mô hình</span></button>
+          </div>
+          <div class="card-body">
+            <div class="planner-settings">
+              <label>Bố trí trụ cản<span class="select-wrap"><select id="obstacle-preset"><option value="none">Không có trụ</option><option value="one">Một trụ</option><option value="two">Hai trụ</option><option value="blocked">Hai trụ · chặn cả hai nhánh</option></select></span></label>
+              <label>Tiêu chí chọn nhánh<span class="select-wrap"><select id="planning-objective"><option value="travel">Tổng góc quay nhỏ nhất</option><option value="energy">Công cơ học nhỏ nhất</option></select></span></label>
+              <label>Quỹ đạo chạy tự động<span class="select-wrap"><select id="planning-profile"><option value="quintic">Đa thức bậc năm</option><option value="s-curve">S-curve</option></select></span></label>
+            </div>
+            <p class="planner-status" id="planning-state" role="status"></p>
+            <p class="planner-note" id="obstacle-details" hidden></p>
+            <div class="table-scroll"><table class="planning-table">
+              <thead><tr><th scope="col">Nhánh IK</th><th scope="col">Kết quả</th><th scope="col">Tổng góc quay</th><th scope="col">Công cơ học</th><th scope="col">min |det Jᵣ|</th><th scope="col">Khe hở trụ</th></tr></thead>
+              <tbody id="planning-candidates"></tbody>
+            </table></div>
+            <p class="planner-note">Kiểm tra hai tay, khâu trượt và đầu gắp dọc quỹ đạo. Bộ lập quỹ đạo loại nghiệm có |sin q₂| &lt; 0,12. Công cơ học là tích phân tổng |uᵢ·q̇ᵢ| của các khớp. Nhánh đã chọn được giữ xuyên suốt lượt gắp.</p>
+            <p class="planner-note">Với S-curve, các đoạn đi từ nghỉ đến nghỉ dùng jerk hữu hạn. Đoạn nối vào hoặc ra khỏi băng tải dùng đa thức bậc năm để khớp vận tốc và gia tốc.</p>
+          </div>
+        </section>
+        <section class="card planning-card" aria-labelledby="curve-title">
+          <div class="card-head"><div><h2 id="curve-title">Bậc ba và S-curve</h2><p>So sánh cùng hai đầu mút, thời gian và tải.</p></div><svg class="head-icon" aria-hidden="true"><use href="#i-chart"/></svg></div>
+          <div class="card-body">
+            <p class="planner-status" id="curve-status"></p>
+            <div id="curve-result" hidden>
+              <div class="planner-settings curve-settings">
+                <label>Đoạn chuyển động<span class="select-wrap"><select id="curve-segment"><option value="transfer">Chuyển ngang sang khay</option><option value="lower">Hạ xuống khay</option></select></span></label>
+                <label>Khớp trên đồ thị<span class="select-wrap"><select id="curve-axis"><option value="0">J1 · Vai</option><option value="1">J2 · Khuỷu</option><option value="2">J3 · Trượt</option><option value="3">J4 · Cổ tay</option></select></span></label>
+                <label>Tín hiệu<span class="select-wrap"><select id="curve-signal"><option value="ddq">Gia tốc</option><option value="effort">Mô-men / lực</option></select></span></label>
+              </div>
+              <div class="curve-chart"><canvas id="curve-canvas" role="img" aria-label="So sánh tín hiệu bậc ba với S-curve theo thời gian"></canvas></div>
+              <div class="curve-legend"><span><i></i> Bậc ba</span><span><i></i> S-curve</span></div>
+              <p class="planner-note" id="curve-effort-peak" hidden></p>
+              <div class="table-scroll"><table class="planning-table">
+                <thead><tr><th scope="col">Khớp</th><th scope="col">Đỉnh jerk · Bậc ba</th><th scope="col">Giới hạn jerk · S-curve</th><th scope="col">Bước mô-men / lực · Bậc ba</th><th scope="col">Bước mô-men / lực · S-curve</th></tr></thead>
+                <tbody id="curve-metrics"></tbody>
+              </table></div>
+              <p class="planner-note" id="curve-method"></p>
+            </div>
+          </div>
+        </section>
+        <section class="card"><div class="card-head"><div><h2>Động học SCARA</h2><p>DH chuẩn · RRPR</p></div><svg class="head-icon" aria-hidden="true"><use href="#i-box"/></svg></div><div class="card-body">
+          <dl class="engineering-values"><div><dt>Cao độ vai H₀</dt><dd>300 mm</dd></div><div><dt>Tay 1 L₁</dt><dd>250 mm</dd></div><div><dt>Tay 2 L₂</dt><dd>200 mm</dd></div><div><dt>Chiều dài dụng cụ L₄</dt><dd>50 mm</dd></div></dl>
+          <div class="table-scroll"><table><thead><tr><th>Khớp</th><th>Loại</th><th>Giới hạn</th></tr></thead><tbody><tr><td>J1</td><td>Quay</td><td>±135°</td></tr><tr><td>J2</td><td>Quay</td><td>±140°</td></tr><tr><td>J3</td><td>Trượt xuống</td><td>0–150 mm</td></tr><tr><td>J4</td><td>Quay</td><td>±180°</td></tr></tbody></table></div>
+        </div></section>
+        <section class="card"><div class="card-head"><div><h2>Đón vật theo encoder</h2><p>Camera, FIFO và đồng tốc</p></div><svg class="head-icon" aria-hidden="true"><use href="#i-camera"/></svg></div><div class="card-body prose">
+          <ol class="engineering-steps"><li>Camera gửi tọa độ vật và ghi mốc encoder. Vật đạt được đưa vào FIFO.</li><li>Encoder cập nhật tọa độ dọc băng theo độ dời từ mốc đo, với độ phân giải mô phỏng <strong>0,1 mm/xung</strong>.</li><li>Đầu gắp tiếp cận bằng nội suy bậc năm, sau đó bám tốc độ vật trong <strong>0,30 s</strong> trước khi nâng.</li><li>Vật đi cùng đầu gắp tới vị trí thả. Dây chuyền quay về tư thế đầu cho chu kỳ mới.</li></ol>
+          <p class="formula">x vật = x camera + Δx encoder</p>
+        </div></section>
+        <section class="card results-card"><div class="card-head"><div><h2>Đối chiếu PID và CTC</h2><p>Kết quả đã chạy trong Simscape Multibody R2025a</p></div><svg class="head-icon" aria-hidden="true"><use href="#i-chart"/></svg></div><div class="card-body prose">
+          <div class="table-scroll"><table><thead><tr><th>Tải khi gắp</th><th>PID · RMS TCP</th><th>CTC · RMS TCP</th><th>Đỉnh lực trượt · ID</th></tr></thead><tbody><tr><td>0 kg</td><td>0,742 mm</td><td><strong>0,000945 mm</strong></td><td>10,904 N</td></tr><tr><td>1,5 kg</td><td><strong>1,397 mm</strong></td><td>2,062 mm</td><td>27,896 N</td></tr></tbody></table></div>
+          <p>Ở ca phù hợp mô hình danh định, CTC cho RMS TCP thấp nhất. Với tải bất ngờ 1,5 kg và hai bộ gain đã thử, PID cho RMS thấp hơn. Trang vận hành tích phân mô hình RRPR bằng JavaScript. Bảng trên lấy từ các ca chạy Simscape.</p>
+        </div></section>
+      </div>
+    </section>
+    <footer class="footer"><span>SCARA LAB <span>·</span> Đồ án EE3065</span><span>Đơn vị hiển thị mm, độ và giây · Mô phỏng học tập</span></footer>
+  </main>
+  <script type="module" src="app.mjs"></script>
+</body>
+</html>
