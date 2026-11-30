@@ -142,6 +142,33 @@ select { display: block; width: 100%; appearance: none; min-height: 37px; border
 .fault-detail { margin-top: 8px; padding: 7px 9px; color: #8f3333; font-size: .85rem; line-height: 1.35; background: #faeceb; border-radius: 6px; }
 
 .monitor-grid { margin-top: 16px; }
+.vision-card { margin-top: 16px; scroll-margin-top: 16px; }
+.vision-card .card-head { flex-wrap: wrap; }
+.vision-layout { display: grid; grid-template-columns: minmax(235px,.72fr) minmax(0,1.65fr); gap: 20px; align-items: start; }
+.vision-image { margin: 0; min-width: 0; overflow: hidden; border: 1px solid #365665; border-radius: 9px; background: #182732; }
+.vision-image canvas { display: block; width: 100%; height: auto; max-height: 270px; object-fit: contain; }
+.vision-image figcaption { padding: 8px 10px; color: #d2e7ee; font-size: .82rem; line-height: 1.4; }
+.vision-settings { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: end; margin-bottom: 12px; }
+.vision-settings > label { display: grid; gap: 5px; font-size: .88rem; font-weight: 650; }
+.vision-settings .vision-switch { grid-column: 1/-1; display: flex; align-items: center; gap: 8px; font-size: .95rem; }
+.vision-switch input { width: 18px; height: 18px; accent-color: #197e80; }
+.vision-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; margin: 0; }
+.vision-metrics > div { padding: 9px 10px; border: 1px solid #dce7e8; border-radius: 7px; background: #f4f8f8; }
+.vision-metrics dt { font-size: .83rem; color: #526977; line-height: 1.3; }
+.vision-metrics dd { margin: 6px 0 0; color: #1c4354; font-size: .95rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.35; }
+.vision-bins { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.vision-bins > div { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid #dce7e8; border-radius: 7px; font-size: .9rem; }
+.vision-bins strong { margin-left: auto; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.bin-color { width: 12px; height: 12px; border-radius: 3px; background: #44cac8; }
+.bin-color.orange { background: #f19a4a; }
+.vision-message { margin-top: 10px; padding: 9px 11px; background: #e8f4f0; border-radius: 7px; color: #225b4d; font-size: .91rem; line-height: 1.45; }
+.vision-note { margin-top: 8px; color: var(--muted); font-size: .85rem; line-height: 1.45; }
+.vision-shortcut { margin-top: 8px; width: 100%; justify-content: center; }
+#vision-status[data-state="rejected"] { color: #8f2d2b; background: #f8e7e5; border-color: #e8c3be; }
+#vision-status[data-state="off"] { color: #485e6e; background: #eef2f4; border-color: #d8e2e7; }
+@media (max-width: 1100px) { .vision-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 760px) { .vision-layout { grid-template-columns: 1fr; gap: 14px; } .vision-image canvas { max-height: 230px; } }
+@media (max-width: 420px) { .vision-settings { grid-template-columns: 1fr; } .vision-settings .vision-switch { grid-column: auto; } .vision-bins { gap: 7px; } .vision-bins > div { padding: 8px; } }
 .metric-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
 .metric-tabs button { border: 1px solid #dce4e6; border-radius: 7px; background: #f5f7f7; color: #435e72; padding: 5px 9px; min-height: 30px; font-size: .85rem; font-weight: 640; }
 .metric-tabs button[aria-pressed="true"], .metric-tabs button:hover { color: #153f59; background: #e4eff3; border-color: #c7dce4; }

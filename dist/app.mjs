@@ -2,9 +2,10 @@ import { createSimulation } from './simulation.mjs';
 import { createTelemetry } from './telemetry.mjs';
 import { workspaceBounds } from './workspace.mjs';
 import { createPlanningPanel } from './planning-panel.mjs';
+import { createVisionPanel } from './vision-panel.mjs';
 
 const $ = (id) => document.getElementById(id);
-const sim = createSimulation();
+const sim = createSimulation({ visionEnabled: true, visionSeed: 3 });
 const { state } = sim;
 const telemetry = createTelemetry($('telemetry-canvas'));
 const operationPanel = $('operation-panel');
@@ -43,7 +44,7 @@ const phaseNames = {
 };
 const objectNames = {
   incoming: 'Chờ phát hiện', tracked: 'Đã phát hiện · OK', held: 'Đang được gắp',
-  placed: 'Đã đặt vào khay', rejected: 'Phế phẩm · NG',
+  placed: 'Đã đặt vào khay', rejected: 'Sản phẩm lỗi',
 };
 const jointLegend = $('trace-legend').innerHTML;
 let lastEvent = null;
@@ -169,6 +170,7 @@ function renderUI() {
   $('singularity-status').classList.toggle('warning', closeToSingularity);
   write($('singularity-status'), closeToSingularity ? 'Gần kỳ dị' : 'Jacobian đủ hạng');
   planner.render(state, ready);
+  vision.render(state, ready);
 }
 
 function draw() {
@@ -290,6 +292,7 @@ function openPlanner() {
   $('planning-title').focus({ preventScroll: true });
 }
 $('open-planner').addEventListener('click', openPlanner);
+$('open-vision').addEventListener('click', () => $('vision').scrollIntoView({ block: 'start', behavior: 'smooth' }));
 showWorkspace.addEventListener('click', () => {
   openPanel('operation');
   setWorkspaceVisible(true);
@@ -353,6 +356,7 @@ const planner = createPlanningPanel({
     stage.scrollIntoView({ block: 'nearest' });
   },
 });
+const vision = createVisionPanel({ onConfigure: reconfigure });
 refresh();
 const mm = (meters, digits) => format(1000 * meters, digits);
 const limitsText = (min, minDigits, max, maxDigits) => mm(min, minDigits) + '–' + mm(max, maxDigits) + ' mm';

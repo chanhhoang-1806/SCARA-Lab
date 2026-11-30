@@ -1,5 +1,6 @@
 import * as THREE from './vendor/three.module.js';
 import { createWorkspaceOverlay } from './workspace-overlay.mjs';
+import { partOutline, sortingTrays } from './vision.mjs';
 
 const TAU = Math.PI * 2;
 const INITIAL_Q = [-1.139, 1.643, 0.030, 0.504];
@@ -338,27 +339,36 @@ function makeVision(scene, m) {
 }
 
 function makeOutput(scene, m) {
-  const { gunmetal, blueSteel, steel, green } = m;
-  const root = group(scene, 0.19, 0, 0.19);
-  plate(root, gunmetal, 0.167, 0.008, 0.116, 0.010, 0, 0.026, 0);
-  for (const x of [-0.064, 0.064]) {
+  const { gunmetal, blueSteel, steel } = m;
+  return Object.entries(sortingTrays).map(([color, tray]) => {
+  const root = group(scene, tray.pose[0], 0, -tray.pose[1]);
+  plate(root, gunmetal, 0.119, 0.008, 0.116, 0.010, 0, 0.026, 0);
+  for (const x of [-0.043, 0.043]) {
     for (const z of [-0.038, 0.038]) {
       block(root, blueSteel, 0.015, 0.064, 0.016, x, 0.067, z);
       round(root, steel, 0.003, 0.004, x, 0.103, z);
     }
   }
-  plate(root, blueSteel, 0.148, 0.008, 0.105, 0.008, 0, 0.096, 0);
-  plate(root, gunmetal, 0.133, 0.004, 0.090, 0.007, 0, 0.104, 0);
-  horizontalRing(root, green, 0.028, 0.00065, 0, 0.1105, 0);
+  plate(root, blueSteel, 0.110, 0.008, 0.105, 0.008, 0, 0.096, 0);
+  plate(root, gunmetal, 0.098, 0.004, 0.090, 0.007, 0, 0.104, 0);
+  const ink = color === 'cyan' ? 0x70e3dd : 0xf5ac63;
+  lineSegments(root, [
+    [-.023, .1105, -.016], [.023, .1105, -.016], [.023, .1105, -.016], [.023, .1105, .016],
+    [.023, .1105, .016], [-.023, .1105, .016], [-.023, .1105, .016], [-.023, .1105, -.016],
+    [-.016, .1106, 0], [.016, .1106, 0], [.016, .1106, 0], [.011, .1106, -.004],
+    [.016, .1106, 0], [.011, .1106, .004],
+  ], ink, .85);
   lineSegments(root, [
     [-0.044, 0.1095, -0.032], [-0.032, 0.1095, -0.032],
     [-0.044, 0.1095, -0.032], [-0.044, 0.1095, -0.020],
     [0.044, 0.1095, 0.032], [0.031, 0.1095, 0.032],
     [0.044, 0.1095, 0.032], [0.044, 0.1095, 0.020],
   ], 0x71bdad, 0.65);
-  const id = label('OUT  /  01', 0.093, { size: 51, color: '#9cd6d1' });
+  const id = label('TRAY ' + tray.id + ' / 0 deg', 0.093, { size: 43, color: color === 'cyan' ? '#9cfff7' : '#ffc990' });
   id.position.set(0, 0.099, 0.054);
   root.add(id);
+  return root;
+  });
 }
 
 function makeBeacon(scene, { steel, structure, black, amber, red, green }) {
@@ -373,21 +383,28 @@ function makeBeacon(scene, { steel, structure, black, amber, red, green }) {
   return sections;
 }
 
-function makePart(scene, m) {
+function makeWorkpiece(scene, m) {
   const part = group(scene);
-  plate(part, m.packageBlue, 0.032, 0.016, 0.025, 0.003, 0, -0.017, 0, 0.0008);
-  const top = plate(part, m.packageCyan, 0.030, 0.0012, 0.023, 0.002, 0, -0.001, 0, 0.0006);
-  for (let i = 0; i < 5; i++) {
-    block(part, m.black, i % 2 ? 0.0012 : 0.00065, 0.0004, 0.011,
-      -0.008 + 0.0025 * i, 0.0011, 0.0030, false);
+  const variants = {};
+  for (const name of ['rectangle', 'l']) {
+    const outline = partOutline(name);
+    const shape = new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y)));
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth: .014, bevelEnabled: true,
+      bevelSize: .0006, bevelThickness: .0005, bevelSegments: 2, steps: 1 });
+    geometry.rotateX(-Math.PI / 2);
+    variants[name] = mesh(part, geometry, m.packageCyan, 0, -.014, 0);
   }
-  block(part, m.cream, 0.005, 0.0005, 0.015, 0.009, 0.0011, 0, false);
+  return { part, variants };
+}
+
+function makePart(scene, m) {
+  const piece = makeWorkpiece(scene, m);
   const targetMat = new THREE.MeshBasicMaterial({
     color: 0x8fffea, transparent: true, opacity: 0.90, depthWrite: false,
   });
   const marker = horizontalRing(scene, targetMat, 0.023, 0.00080, 0, 0, 0);
   const stem = lineSegments(scene, [[0, 0, 0], [0, 0.08, 0]], 0x77ffd7, 0.62);
-  return { part, marker, stem, top };
+  return { ...piece, marker, stem };
 }
 
 function makeObstaclePosts(scene) {
@@ -446,6 +463,7 @@ function makeMaterials() {
     red: new THREE.MeshBasicMaterial({ color: 0xfa5960, toneMapped: false }),
     packageBlue: metal(0x238596, 0.20, 0.51),
     packageCyan: metal(0x70e3dd, 0.18, 0.35),
+    packageOrange: metal(0xf1a356, 0.18, 0.35),
   };
 }
 
@@ -487,9 +505,10 @@ export function createScene(canvas) {
   const robot = makeRobot(scene, materials);
   const belt = makeBelt(scene, materials);
   const beam = makeVision(scene, materials);
-  makeOutput(scene, materials);
+  const outputs = makeOutput(scene, materials);
   const beacon = makeBeacon(scene, materials);
   const tracking = makePart(scene, materials);
+  const placedPieces = [makeWorkpiece(scene, materials), makeWorkpiece(scene, materials)];
   const updateObstaclePosts = makeObstaclePosts(scene);
   let workspace;
 
@@ -559,12 +578,22 @@ export function createScene(canvas) {
     robot.left.position.x = -jawPosition;
     robot.right.position.x = jawPosition;
     robot.vacuumLamp.visible = Boolean(state.vacuumOn);
-    tracking.part.visible = object.visible !== false && [object.x, object.y, object.z].every(Number.isFinite);
-    if (tracking.part.visible) {
-      tracking.part.position.set(object.x, object.z, -object.y);
-      tracking.part.rotation.y = object.yaw || 0;
-      tracking.top.material = object.status === 'rejected' ? materials.red : materials.packageCyan;
+    const showPiece = (item, pose) => {
+      item.part.visible = Boolean(pose) && pose.visible !== false && [pose.x, pose.y, pose.z].every(Number.isFinite);
+      if (!item.part.visible) return;
+      item.part.position.set(pose.x, pose.z, -pose.y);
+      item.part.rotation.y = pose.yaw || 0;
+      for (const [shape, body] of Object.entries(item.variants)) {
+        body.visible = shape === (pose.shape || 'rectangle');
+        body.material = pose.status === 'rejected' ? materials.red
+          : pose.color === 'orange' ? materials.packageOrange : materials.packageCyan;
+      }
+    };
+    showPiece(tracking, state.visionEnabled && object.status === 'placed' ? null : object);
+    for (const [index, color] of ['cyan', 'orange'].entries()) {
+      showPiece(placedPieces[index], state.visionEnabled ? state.placedItems?.findLast(piece => piece.color === color) : null);
     }
+    outputs[1].visible = Boolean(state.visionEnabled);
     const target = state.target;
     const monitor = target && [target[0], target[1], target[2]].every(Number.isFinite)
       && state.running && ['approach', 'tracking', 'lower'].includes(state.phase);

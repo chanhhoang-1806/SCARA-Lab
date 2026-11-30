@@ -1,5 +1,6 @@
 import { obstacleClearance } from './collision.mjs';
 import { sampleSCurve } from './trajectory.mjs';
+import { generateWorkpiece, renderCameraFrame, analyzeCameraFrame, orientationError, sortingTrays } from './vision.mjs';
 
 const ZERO = Object.freeze([0, 0, 0, 0]);
 const RAD = Math.PI / 180;
@@ -132,7 +133,7 @@ function evaluate(coefficients, t, duration) {
 }
 
 const resting = (q) => ({ q, dq: ZERO, ddq: ZERO });
-const conveyorPose = (speed, time) => [objectStart[0] + speed * time, ...objectStart.slice(1)];
+const conveyorPose = (speed, time, source = objectStart) => [source[0] + speed * time, ...source.slice(1)];
 const lifted = ([x, y, , yaw]) => [x, y, home[2], yaw];
 
 function samplePlan(plan, time) {
@@ -146,7 +147,7 @@ function samplePlan(plan, time) {
     }
   }
   if (idx === 2) {
-    const q = inverseKinematics(conveyorPose(speed, t), trackingStart, elbow);
+    const q = inverseKinematics(conveyorPose(speed, t, plan.source), trackingStart, elbow);
     return { ...conveyorDerivatives(q, speed), phase: idx };
   }
   const segment = segments[idx];
@@ -197,10 +198,12 @@ function mechanicalPower(sample, payload) {
 
 function planCandidate(speed, start, touchTime, elbow, armSpeed, approachTime, settings, diagnostics) {
   const captureTime = touchTime + TRACK_TIME;
-  const atTouch = conveyorPose(speed, touchTime);
-  const atCapture = conveyorPose(speed, captureTime);
+  const source = settings.pickPose ?? objectStart;
+  const destination = settings.placePose ?? place;
+  const atTouch = conveyorPose(speed, touchTime, source);
+  const atCapture = conveyorPose(speed, captureTime, source);
   if (atCapture[0] > beltExit + EPS) return null;
-  const poses = [lifted(atTouch), atTouch, atCapture, lifted(atCapture), lifted(place), place, place, lifted(place), home];
+  const poses = [lifted(atTouch), atTouch, atCapture, lifted(atCapture), lifted(destination), destination, destination, lifted(destination), home];
   const knots = [resting(start)];
   for (const [i, pose] of poses.entries()) {
     const previous = knots.at(-1).q;
@@ -234,7 +237,7 @@ function planCandidate(speed, start, touchTime, elbow, armSpeed, approachTime, s
     return { coefficients: polynomial(knots[i], knots[i + 1], edges[i + 1] - t) };
   });
   const comparisonMove = { from: knots[4].q, to: knots[5].q, duration: abovePlace - afterLift };
-  const plan = { speed, elbow, edges, segments, touchTime, captureTime, releaseTime, duration,
+  const plan = { speed, elbow, edges, segments, touchTime, captureTime, releaseTime, duration, source, destination,
     trackingStart: knots[2].q, comparisonMove };
 
   let travel = 0;
@@ -277,7 +280,7 @@ function planCandidate(speed, start, touchTime, elbow, armSpeed, approachTime, s
 function findBranch(speed, armSpeed, start, elbow, settings, diagnostics) {
   if (!start) return null;
   const preferredApproach = moveTime(APPROACH_TIME, armSpeed, GRAB_STROKE);
-  const lastTouch = (beltExit - objectStart[0]) / speed - TRACK_TIME;
+  const lastTouch = (beltExit - (settings.pickPose ?? objectStart)[0]) / speed - TRACK_TIME;
   // Fall back toward the nominal approach when the belt window or tracking derivatives constrain it.
   const adjustments = Math.ceil(Math.abs(APPROACH_TIME - preferredApproach) / 0.025);
   for (let j = 0; j <= adjustments; j += 1) {
@@ -406,13 +409,15 @@ const faultMessages = {
   collision: 'Đã dừng mô phỏng vì robot chạm vùng của trụ.',
 };
 
-export function createSimulation() {
+export function createSimulation(initial = {}) {
   const state = {
     beltSpeed: NORMAL_SPEED, armSpeed: 1, pendingArmSpeed: null, mode: 'ctc', payload: 1.5, guardEnabled: true,
     obstaclePreset: 'none', obstacles: obstaclePresets.none, objective: 'travel', profile: 'quintic',
     running: false, time: 0, elapsed: 0, cycle: 1, cycleCount: 0,
     picked: 0, placed: 0, rejected: 0, encoder: 0, beltTravel: 0, events: [],
     fault: null, jogging: false,
+    visionEnabled: initial.visionEnabled === true, visionSeed: (initial.visionSeed ?? 137) >>> 0,
+    visionShape: 'mixed', bins: { cyan: 0, orange: 0 }, placedItems: [], placementError: null,
     get pendingVacuum() { return vacuumPending; },
   };
   let plan;
@@ -423,6 +428,30 @@ export function createSimulation() {
   let captured = false;
   let released = false;
   let integral = [...ZERO];
+  let graspOffset = null;
+
+  function prepareWorkpiece(cycle, settings = state) {
+    if (!settings.visionEnabled) return { workpiece: { ...poseObject(objectStart), shape: 'rectangle', color: 'cyan', id: cycle },
+      pickPose: [...objectStart], placePose: [...place], detection: null, cameraFrame: null };
+    const workpiece = generateWorkpiece(settings.visionSeed, cycle, settings.visionShape);
+    const cameraFrame = renderCameraFrame(workpiece);
+    const detection = analyzeCameraFrame(cameraFrame);
+    // Only measured image features enter the IK planner and color-based destination selection.
+    return { workpiece, cameraFrame, detection,
+      pickPose: [detection.x, detection.y, detection.z, detection.yaw],
+      placePose: [...sortingTrays[detection.color].pose] };
+  }
+
+  function moveHeldObject() {
+    if (!state.visionEnabled || !graspOffset) {
+      Object.assign(state.object, poseObject(state.tcp, 'held'));
+      return;
+    }
+    const [x, y, z, yaw] = state.tcp;
+    Object.assign(state.object, { x: x + Math.cos(yaw) * graspOffset.x - Math.sin(yaw) * graspOffset.y,
+      y: y + Math.sin(yaw) * graspOffset.x + Math.cos(yaw) * graspOffset.y,
+      z: z + graspOffset.z, yaw: wrap(yaw + graspOffset.yaw), status: 'held' });
+  }
 
   function log(kind, message, level = 'info') {
     const entry = { time: state.elapsed, cycle: state.cycle, kind, message, level };
@@ -452,27 +481,40 @@ export function createSimulation() {
     pendingTime = 0;
     captured = false;
     released = false;
+    graspOffset = null;
     const motion = preserveMotion ? { q: state.q, dq: state.dq } : { q: ref.q, dq: [...ZERO] };
     if (!preserveMotion) integral = [...ZERO];
     Object.assign(state, motion, {
       time: 0, phase: 'ready', phaseIndex: -1, jogging: false, ddq: [...ZERO], effort: [...ZERO],
-      target: [...objectStart], object: poseObject(objectStart), camera: null, queueLength: 0, vacuumOn: false,
+      target: [...state.pickPose], object: { ...state.workpiece, status: state.visionEnabled ? 'tracked' : 'incoming', visible: true },
+      camera: state.visionEnabled ? { ...state.detection, frame: state.cameraFrame, time: 0, encoder: state.encoder, accepted: true } : null,
+      queueLength: state.visionEnabled ? 1 : 0, vacuumOn: false, placementError: null,
       touchTime: plan?.touchTime ?? null, captureTime: plan?.captureTime ?? null, releaseTime: plan?.releaseTime ?? null,
       duration: plan?.duration ?? 0, phaseTimes: plan ? [...plan.edges.slice(0, 8), plan.duration] : [0],
       elbow: plan?.elbow ?? null,
       encoderPositionError: null, captureError: null,
     });
     updateTelemetry(ref);
+    if (state.visionEnabled) log('vision', 'Ảnh đã nhận dạng ' + (state.detection.shape === 'l' ? 'vật chữ L' : 'vật chữ nhật')
+      + ' · ' + (state.detection.color === 'cyan' ? 'xanh' : 'cam') + ' · góc '
+      + (state.detection.yaw * 180 / Math.PI).toFixed(1) + '°. Đích: ' + sortingTrays[state.detection.color].name + '.', 'success');
+    if (state.visionEnabled && rejectPending) {
+      rejectPending = false;
+      state.camera.accepted = false;
+      rejectObject('Phát hiện sản phẩm lỗi. Vật bị loại khỏi hàng đợi gắp.');
+    }
   }
 
   function reset() {
     const armSpeed = state.pendingArmSpeed ?? state.armSpeed;
+    Object.assign(state, prepareWorkpiece(1));
     const next = planIntercept(state.beltSpeed, armSpeed, null, state);
     beltTravel = 0;
     vacuumPending = false;
     rejectPending = false;
     Object.assign(state, { running: false, elapsed: 0, cycle: 1, cycleCount: 0, picked: 0, placed: 0, rejected: 0,
-      encoder: 0, beltTravel: 0, armSpeed, pendingArmSpeed: null, fault: null, events: [] });
+      encoder: 0, beltTravel: 0, armSpeed, pendingArmSpeed: null, fault: null, events: [],
+      bins: { cyan: 0, orange: 0 }, placedItems: [] });
     loadPlan(next);
     log('ready', next.plan ? 'Mô hình SCARA sẵn sàng vận hành.' : 'Hai nhánh đã kiểm tra đều thiếu quỹ đạo phù hợp.',
       next.plan ? 'info' : 'warn');
@@ -481,6 +523,7 @@ export function createSimulation() {
 
   function nextCycle() {
     const remaining = pendingTime;
+    Object.assign(state, prepareWorkpiece(state.cycle + 1));
     const requestedArmSpeed = state.pendingArmSpeed;
     let next;
     if (requestedArmSpeed !== null) {
@@ -502,7 +545,7 @@ export function createSimulation() {
     }
     state.cycle += 1;
     state.cycleCount += 1;
-    loadPlan(next, true, requestedArmSpeed === null);
+    loadPlan(next, true, requestedArmSpeed === null && !state.visionEnabled);
     pendingTime = remaining;
     log('cycle', 'Cấp một phôi mới vào băng tải.');
     return true;
@@ -557,19 +600,21 @@ export function createSimulation() {
   function updateObject() {
     const object = state.object;
     if (state.vacuumOn) {
-      Object.assign(object, poseObject(state.tcp, 'held'));
-      state.target = [...place];
+      moveHeldObject();
+      state.target = [...state.placePose];
       return;
     }
     if ((captured && released) || object.status === 'placed') return;
-    const [x, y, z, yaw] = conveyorPose(state.beltSpeed, state.time);
+    const source = state.visionEnabled
+      ? [state.workpiece.x, state.workpiece.y, state.workpiece.z, state.workpiece.yaw] : objectStart;
+    const [x, y, z, yaw] = conveyorPose(state.beltSpeed, state.time, source);
     Object.assign(object, { x, y, z, yaw, visible: x <= beltExit + EPS });
     state.target = [x, y, z, yaw];
     if (!state.camera && x >= CAMERA_X - EPS) {
       state.camera = { x, y, z, yaw, time: state.time, encoder: state.encoder, accepted: !rejectPending };
       if (rejectPending) {
         rejectPending = false;
-        rejectObject('Camera phân loại NG. Phôi bị loại khỏi hàng đợi gắp.');
+        rejectObject('Phát hiện sản phẩm lỗi. Vật bị loại khỏi hàng đợi gắp.');
       } else {
         state.queueLength = 1;
         object.status = 'tracked';
@@ -578,7 +623,7 @@ export function createSimulation() {
     }
     if (state.camera?.accepted && object.status === 'tracked') {
       const encoderDelta = state.encoder - state.camera.encoder;
-      state.target = [state.camera.x + encoderDelta * ENCODER_PITCH, y, z, yaw];
+      state.target = [state.camera.x + encoderDelta * ENCODER_PITCH, state.camera.y, state.camera.z, state.camera.yaw];
       state.encoderPositionError = state.target[0] - x;
     }
   }
@@ -596,7 +641,8 @@ export function createSimulation() {
       if (state.queueLength) {
         state.queueLength = 0;
         state.captureError = Math.hypot(state.tcp[0] - state.object.x, state.tcp[1] - state.object.y, state.tcp[2] - state.object.z);
-        const aligned = state.captureError < 0.004 && beltVelocityError(state.q, state.dq, state.beltSpeed) < 0.035;
+        const aligned = state.captureError < 0.004 && beltVelocityError(state.q, state.dq, state.beltSpeed) < 0.035
+          && (!state.visionEnabled || orientationError(state.tcp[3], state.object.yaw, state.object.shape) < 3 * RAD);
         if (vacuumPending || !aligned) {
           vacuumPending = false;
           rejectObject(aligned ? 'Không xác nhận được áp suất hút tại điểm bắt.' : 'TCP chưa khớp với phôi ở thời điểm bắt.');
@@ -605,18 +651,37 @@ export function createSimulation() {
         }
         state.vacuumOn = true;
         state.picked += 1;
-        Object.assign(state.object, poseObject(state.tcp, 'held'));
-        state.target = [...place];
+        const dx = state.object.x - state.tcp[0], dy = state.object.y - state.tcp[1], angle = state.tcp[3];
+        graspOffset = { x: Math.cos(angle) * dx + Math.sin(angle) * dy,
+          y: -Math.sin(angle) * dx + Math.cos(angle) * dy, z: state.object.z - state.tcp[2],
+          yaw: wrap(state.object.yaw - angle) };
+        moveHeldObject();
+        state.target = [...state.placePose];
         log('capture', 'Đã xác nhận phôi trên giác hút.', 'success');
       }
     }
     if (!released && state.time >= plan.releaseTime - EPS) {
       released = true;
       if (state.vacuumOn) {
+        moveHeldObject();
         state.vacuumOn = false;
+        if (state.visionEnabled) {
+          const position = Math.hypot(state.object.x - state.placePose[0], state.object.y - state.placePose[1], state.object.z - state.placePose[2]);
+          const yaw = orientationError(state.object.yaw, state.placePose[3], state.object.shape);
+          state.placementError = { position, yaw };
+          if (position > .004 || yaw > 3 * RAD) {
+            rejectObject('Vật chưa nằm đúng vị trí hoặc hướng trong khay.');
+            return;
+          }
+          state.bins[state.camera.color] += 1;
+          state.placedItems.push({ ...state.object, status: 'placed', tray: state.camera.tray });
+          if (state.placedItems.length > 8) state.placedItems.shift();
+        }
         state.placed += 1;
-        Object.assign(state.object, poseObject(state.tcp, 'placed'));
-        log('release', 'Đã thả phôi vào khay nhận.', 'success');
+        if (state.visionEnabled) state.object.status = 'placed';
+        else Object.assign(state.object, poseObject(state.tcp, 'placed'));
+        log('release', state.visionEnabled ? 'Đã đặt vật đúng hướng vào ' + sortingTrays[state.camera.color].name
+          + ' · sai số góc ' + (state.placementError.yaw * 180 / Math.PI).toFixed(2) + '°.' : 'Đã thả phôi vào khay nhận.', 'success');
       }
     }
   }
@@ -685,14 +750,20 @@ export function createSimulation() {
     const obstaclePreset = String(options.obstaclePreset ?? state.obstaclePreset);
     const objective = String(options.objective ?? state.objective);
     const profile = String(options.profile ?? state.profile);
+    const visionEnabled = options.visionEnabled ?? state.visionEnabled;
+    const visionSeed = options.visionSeed ?? state.visionSeed;
+    const visionShape = options.visionShape ?? state.visionShape;
     if (!Number.isFinite(speed) || speed < 0.05 - EPS || speed > 0.14 + EPS
         || !['pid', 'ctc'].includes(mode) || !Number.isFinite(payload) || payload < 0 || payload > 1.5
         || !Object.hasOwn(obstaclePresets, obstaclePreset) || !['travel', 'energy'].includes(objective)
-        || !['quintic', 's-curve'].includes(profile)
+        || !['quintic', 's-curve'].includes(profile) || typeof visionEnabled !== 'boolean'
+        || !Number.isInteger(visionSeed) || visionSeed < 0 || visionSeed > 0xffffffff
+        || !['mixed', 'rectangle', 'l'].includes(visionShape)
         || (options.guardEnabled !== undefined && typeof options.guardEnabled !== 'boolean')) return false;
     const differsArmSpeed = Math.abs(armSpeed - state.armSpeed) > EPS;
     const differsPlanner = obstaclePreset !== state.obstaclePreset || objective !== state.objective
-      || profile !== state.profile;
+      || profile !== state.profile || visionEnabled !== state.visionEnabled || visionSeed !== state.visionSeed
+      || visionShape !== state.visionShape;
     if (Math.abs(speed - state.beltSpeed) > EPS || differsArmSpeed || differsPlanner || payload !== state.payload) {
       if (state.vacuumOn || state.fault || state.time > EPS) return false;
       const obstacles = obstaclePresets[obstaclePreset];
@@ -701,7 +772,10 @@ export function createSimulation() {
         log('guard', 'Tư thế hiện tại không đủ khoảng hở để đặt trụ này.', 'warn');
         return false;
       }
-      const next = planIntercept(speed, armSpeed, keepPose ? state.q : null, { obstacles, objective, profile, payload });
+      const specimen = prepareWorkpiece(state.cycle, { visionEnabled, visionSeed, visionShape });
+      const next = planIntercept(speed, armSpeed, keepPose ? state.q : null,
+        { ...specimen, obstacles, objective, profile, payload });
+      Object.assign(state, specimen, { visionEnabled, visionSeed, visionShape });
       state.beltSpeed = speed;
       state.armSpeed = armSpeed;
       state.obstaclePreset = obstaclePreset;
@@ -725,10 +799,10 @@ export function createSimulation() {
     if (kind === 'reject') {
       if (state.camera?.accepted && !captured && state.object.status === 'tracked') {
         state.camera.accepted = false;
-        rejectObject('Camera phân loại lại phôi thành NG.');
+        rejectObject('Camera đánh dấu sản phẩm lỗi và loại khỏi hàng đợi.');
       } else {
         rejectPending = true;
-        log('rejectPending', 'Camera sẽ đánh dấu NG ở lượt kiểm tra tiếp theo.', 'warn');
+        log('rejectPending', 'Camera sẽ đánh dấu sản phẩm lỗi ở lượt kiểm tra tiếp theo.', 'warn');
       }
       return true;
     }
@@ -783,7 +857,7 @@ export function createSimulation() {
         const step = state.q.map((value, j) => j === axis ? value + delta * i / 12 : value);
         const [x, y, z] = forwardKinematics(step);
         const lowBelt = x >= 0.14 && x <= beltExit && y >= 0.105 && y <= 0.195 && z < 0.113;
-        const lowTray = x >= 0.12 && x <= 0.26 && y >= -0.25 && y <= -0.13 && z < 0.11;
+        const lowTray = x >= 0.11 && x <= (state.visionEnabled ? 0.39 : 0.27) && y >= -0.25 && y <= -0.13 && z < 0.11;
         if (Math.abs(Math.sin(step[1])) < SAFE_ELBOW || lowBelt || lowTray) {
           log('guard', 'Lệnh JOG bị chặn bởi vùng bảo vệ hoặc biên kỳ dị.', 'warn');
           return false;
