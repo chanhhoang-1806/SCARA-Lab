@@ -3,6 +3,8 @@ setlocal
 set "PYTHONUTF8=1"
 title SCARA Lab - Mo phong robot 3D
 pushd "%~dp0" || exit /b 1
+if not exist "serve.py" goto extract_first
+if not exist "dist\index.html" goto extract_first
 set "SCARA_PYTHON="
 set "SCARA_PY_ARGS="
 where.exe py.exe >nul 2>&1
@@ -39,3 +41,10 @@ set "SCARA_EXIT=%ERRORLEVEL%"
 if not "%SCARA_EXIT%"=="0" pause
 popd
 exit /b %SCARA_EXIT%
+
+:extract_first
+echo Khong tim thay day du tep cua SCARA Lab.
+echo Hay chon Extract All de giai nen toan bo ZIP, roi mo Start-SCARA.bat trong thu muc da giai nen.
+pause
+popd
+exit /b 1
