@@ -6,7 +6,7 @@ import { geometry } from './simulation.mjs';
 const TAU = Math.PI * 2;
 const INITIAL_Q = [-1.139, 1.643, 0.030, 0.504];
 const VIEWS = {
-  overview: { focus: [0.20, 0.24, -0.11], azimuth: 0.64, polar: 1.01, distance: 1.27 },
+  overview: { focus: [0.20, 0.25, -0.11], azimuth: 0.64, polar: 1.01, distance: 1.36 },
   top: { focus: [0.19, 0.02, -0.038], azimuth: 0.05, polar: 0.055, distance: 1.20 },
   workspace: { focus: [0.035, 0.10, 0], azimuth: 0, polar: 0.045, distance: 1.58 },
   camera: { focus: [0.23, 0.32, -0.29], azimuth: 0.70, polar: 0.90, distance: 1.16 },
