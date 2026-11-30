@@ -1,6 +1,7 @@
 import { obstacleClearance } from './collision.mjs';
 import { sampleSCurve } from './trajectory.mjs';
-import { generateWorkpiece, renderCameraFrame, analyzeCameraFrame, orientationError, sortingTrays } from './vision.mjs';
+import { cameraScanX, workpieceFeedX, generateWorkpiece, renderCameraFrame, analyzeCameraFrame,
+  orientationError, sortingTrays } from './vision.mjs';
 
 const ZERO = Object.freeze([0, 0, 0, 0]);
 const RAD = Math.PI / 180;
@@ -19,24 +20,29 @@ export const geometry = Object.freeze({
   L4: 0.05,
   lower: Object.freeze([-135 * RAD, -140 * RAD, 0, -Math.PI]),
   upper: Object.freeze([135 * RAD, 140 * RAD, 0.15, Math.PI]),
-  objectStart: Object.freeze([0.17, 0.15, 0.128, 0]),
+  objectStart: Object.freeze([workpieceFeedX, 0.15, 0.128, 0]),
   place: Object.freeze([0.19, -0.19, 0.125, 0]),
   home: Object.freeze([0.28, -0.13, 0.22, 0]),
-  beltExit: 0.41,
-  beltEnd: 0.572,
+  beltInlet: 0.572,
+  beltOutlet: 0.052,
+  beltDirection: -1,
   visionMount: Object.freeze({
-    scanX: 0.195,
+    scanX: cameraScanX,
     scanY: 0.15,
-    postY: 0.525,
+    postY: 0.263,
     footWidth: 0.06,
     footDepth: 0.065,
     footBevel: 0.0015,
-    lensBottom: 0.55,
+    housingWidth: 0.058,
+    housingDepth: 0.044,
+    housingBevel: 0.0015,
+    lensBottom: 0.269,
   }),
 });
 
-const { H0, L1, L2, L4, lower, upper, objectStart, place, home, beltExit, beltEnd } = geometry;
-const cameraX = geometry.visionMount.scanX;
+const { H0, L1, L2, L4, lower, upper, objectStart, place, home, beltInlet, beltOutlet, beltDirection } = geometry;
+const PICK_ENTRY_X = 0.39;
+const PICK_EXIT_X = 0.16;
 const NO_PICK_PLANNING = { selected: null, candidates: [] };
 const VELOCITY_LIMIT = [2.5, 3, 0.4, 3.5];
 const ACCELERATION_LIMIT = [12, 15, 4, 18];
@@ -113,7 +119,7 @@ function solvePlanar(J, vx, vy) {
 
 function conveyorDerivatives(q, speed) {
   const J = jacobian(q);
-  const dq = solvePlanar(J, speed, 0);
+  const dq = solvePlanar(J, beltDirection * speed, 0);
   const term1 = L1 * dq[0] ** 2;
   const term2 = L2 * (dq[0] + dq[1]) ** 2;
   const ddq = solvePlanar(J, term1 * Math.cos(q[0]) + term2 * Math.cos(q[0] + q[1]),
@@ -144,7 +150,8 @@ function evaluate(coefficients, t, duration) {
 }
 
 const resting = (q) => ({ q, dq: ZERO, ddq: ZERO });
-const conveyorPose = (speed, time, source = objectStart) => [source[0] + speed * time, ...source.slice(1)];
+const conveyorPose = (speed, time, source = objectStart) => [source[0] + beltDirection * speed * time, ...source.slice(1)];
+const conveyorArrival = (sourceX, targetX, speed) => (targetX - sourceX) / (beltDirection * speed);
 const lifted = ([x, y, , yaw]) => [x, y, home[2], yaw];
 
 function samplePlan(plan, time) {
@@ -213,7 +220,7 @@ function planCandidate(speed, start, touchTime, elbow, armSpeed, approachTime, s
   const destination = settings.placePose ?? place;
   const atTouch = conveyorPose(speed, touchTime, source);
   const atCapture = conveyorPose(speed, captureTime, source);
-  if (atCapture[0] > beltExit + EPS) return null;
+  if (atCapture[0] < PICK_EXIT_X - EPS) return null;
   const poses = [lifted(atTouch), atTouch, atCapture, lifted(atCapture), lifted(destination), destination, destination, lifted(destination), home];
   const knots = [resting(start)];
   for (const [i, pose] of poses.entries()) {
@@ -291,13 +298,15 @@ function planCandidate(speed, start, touchTime, elbow, armSpeed, approachTime, s
 function findBranch(speed, armSpeed, start, elbow, settings, diagnostics) {
   if (!start) return null;
   const preferredApproach = moveTime(APPROACH_TIME, armSpeed, GRAB_STROKE);
-  const lastTouch = (beltExit - (settings.pickPose ?? objectStart)[0]) / speed - TRACK_TIME;
+  const sourceX = (settings.pickPose ?? objectStart)[0];
+  const lastTouch = conveyorArrival(sourceX, PICK_EXIT_X, speed) - TRACK_TIME;
+  const entryTime = Math.max(0, conveyorArrival(sourceX, PICK_ENTRY_X, speed));
   // Fall back toward the nominal approach when the belt window or tracking derivatives constrain it.
   const adjustments = Math.ceil(Math.abs(APPROACH_TIME - preferredApproach) / 0.025);
   for (let j = 0; j <= adjustments; j += 1) {
     const approachTime = adjustments === 0 ? preferredApproach
       : preferredApproach + (APPROACH_TIME - preferredApproach) * j / adjustments;
-    const firstTouch = moveTime(1.05 - APPROACH_TIME, armSpeed) + approachTime;
+    const firstTouch = entryTime + moveTime(1.05 - APPROACH_TIME, armSpeed) + approachTime;
     if (lastTouch + EPS < firstTouch) continue;
     const steps = Math.ceil((lastTouch - firstTouch) / 0.05);
     for (let i = 0; i <= steps; i += 1) {
@@ -412,7 +421,7 @@ function integrate(state, ref, h, integral) {
 const poseObject = ([x, y, z, yaw], status = 'incoming') => ({ x, y, z, yaw, status, visible: true });
 const beltVelocityError = (q, dq, speed) => {
   const [x, y, z] = jacobian(q).slice(0, 3).map((row) => row.reduce((sum, value, i) => sum + value * dq[i], 0));
-  return Math.hypot(x - speed, y, z);
+  return Math.hypot(x - beltDirection * speed, y, z);
 };
 const faultMessages = {
   estop: 'Đã dừng khẩn cấp.',
@@ -626,7 +635,7 @@ export function createSimulation(initial = {}) {
     // Cancel the pick and hold the robot at its current simulated pose.
     plan = null;
     integral = [...ZERO];
-    const duration = (beltEnd - state.workpiece.x) / state.beltSpeed;
+    const duration = conveyorArrival(state.workpiece.x, beltOutlet, state.beltSpeed);
     Object.assign(state, {
       phase: 'bypass', phaseIndex: -1, duration, phaseTimes: [0, duration],
       target: null, queueLength: 0, touchTime: null, captureTime: null, releaseTime: null,
@@ -651,9 +660,9 @@ export function createSimulation(initial = {}) {
       Object.assign(object, { x, visible: state.time < state.duration - EPS });
       return;
     }
-    Object.assign(object, { x, y, z, yaw, visible: x <= beltExit + EPS });
+    Object.assign(object, { x, y, z, yaw, visible: x >= beltOutlet - EPS });
     state.target = [x, y, z, yaw];
-    if (!state.visionEnabled && !state.camera && x >= cameraX - EPS) {
+    if (!state.visionEnabled && !state.camera && x <= cameraScanX + EPS) {
       state.camera = { x, y, z, yaw, time: state.time, encoder: state.encoder, accepted: true };
       state.queueLength = 1;
       object.status = 'tracked';
@@ -730,7 +739,8 @@ export function createSimulation(initial = {}) {
     while (state.running && pendingTime >= MAX_STEP - EPS) {
       if (state.time >= state.duration - EPS && !nextCycle()) break;
       const nextEdge = plan?.edges.find((time) => time > state.time + EPS) ?? state.duration;
-      const scanTime = !state.visionEnabled && !state.camera ? (cameraX - objectStart[0]) / state.beltSpeed : Infinity;
+      const scanTime = !state.visionEnabled && !state.camera
+        ? conveyorArrival(objectStart[0], cameraScanX, state.beltSpeed) : Infinity;
       const untilScan = scanTime > state.time + EPS ? scanTime - state.time : Infinity;
       const h = Math.min(MAX_STEP, nextEdge - state.time, untilScan);
       if (plan) {
@@ -749,7 +759,7 @@ export function createSimulation(initial = {}) {
       }
       state.time += h;
       state.elapsed += h;
-      beltTravel += state.beltSpeed * h;
+      beltTravel += beltDirection * state.beltSpeed * h;
       state.beltTravel = beltTravel;
       state.encoder = Math.round(beltTravel / ENCODER_PITCH);
       pendingTime -= h;
@@ -902,7 +912,7 @@ export function createSimulation(initial = {}) {
       for (let i = 1; i <= 12; i += 1) {
         const step = state.q.map((value, j) => j === axis ? value + delta * i / 12 : value);
         const [x, y, z] = forwardKinematics(step);
-        const lowBelt = x >= 0.14 && x <= beltExit && y >= 0.105 && y <= 0.195 && z < 0.113;
+        const lowBelt = x >= beltOutlet && x <= beltInlet && y >= 0.105 && y <= 0.195 && z < 0.113;
         const lowTray = x >= 0.11 && x <= (state.visionEnabled ? 0.39 : 0.27) && y >= -0.25 && y <= -0.13 && z < 0.11;
         if (Math.abs(Math.sin(step[1])) < SAFE_ELBOW || lowBelt || lowTray) {
           log('guard', 'Lệnh JOG bị chặn bởi vùng bảo vệ hoặc biên kỳ dị.', 'warn');

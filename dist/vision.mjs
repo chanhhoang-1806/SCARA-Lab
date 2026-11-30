@@ -1,8 +1,10 @@
 const PI = Math.PI;
 const wrap = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
 
+export const cameraScanX = 0.530;
+export const workpieceFeedX = cameraScanX + 0.008;
 export const cameraCalibration = Object.freeze({
-  width: 240, height: 200, minX: 0.125, maxX: 0.245, minY: 0.100, maxY: 0.200,
+  width: 240, height: 200, minX: cameraScanX - 0.060, maxX: cameraScanX + 0.060, minY: 0.100, maxY: 0.200,
 });
 export const partColors = Object.freeze({
   cyan: Object.freeze([68, 202, 200]), orange: Object.freeze([241, 154, 74]),
@@ -56,7 +58,7 @@ export function generateWorkpiece(seed = 1, cycle = 1, mode = 'mixed') {
     n ^= n + Math.imul(n ^ n >>> 7, n | 61);
     return ((n ^ n >>> 14) >>> 0) / 4294967296;
   };
-  const x = .164 + .012 * random();
+  const x = workpieceFeedX + (random() - .5) * .012;
   const y = .139 + .022 * random();
   const yaw = (-65 + 130 * random()) * PI / 180;
   const shape = mode === 'mixed' ? (random() < .5 ? 'l' : 'rectangle') : mode;

@@ -27,14 +27,11 @@ function robotVolumes([shoulder, elbow, slide], { H0, L1, L2, L4 }, carrying) {
   ];
 }
 
-export function robotSweepBounds(geometry) {
-  // Straight links maximize radial reach. A fully retracted slide maximizes height.
+export function robotSweepRadius(geometry) {
+  // Straight links maximize radial reach.
   const volumes = robotVolumes([0, 0, 0], geometry, true);
-  return {
-    radius: Math.max(...volumes.map(([ax, ay, bx, by, radius]) =>
-      Math.max(Math.hypot(ax, ay), Math.hypot(bx, by)) + radius)),
-    top: Math.max(...volumes.map((volume) => volume[6])),
-  };
+  return Math.max(...volumes.map(([ax, ay, bx, by, radius]) =>
+    Math.max(Math.hypot(ax, ay), Math.hypot(bx, by)) + radius));
 }
 
 export function obstacleClearance(q, obstacles, geometry, carrying = false) {

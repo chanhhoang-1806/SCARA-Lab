@@ -6,10 +6,10 @@ import { geometry } from './simulation.mjs';
 const TAU = Math.PI * 2;
 const INITIAL_Q = [-1.139, 1.643, 0.030, 0.504];
 const VIEWS = {
-  overview: { focus: [0.20, 0.25, -0.11], azimuth: 0.64, polar: 1.01, distance: 1.36 },
+  overview: { focus: [0.24, 0.15, -0.07], azimuth: 0.64, polar: 1.01, distance: 1.17 },
   top: { focus: [0.19, 0.02, -0.038], azimuth: 0.05, polar: 0.055, distance: 1.20 },
   workspace: { focus: [0.035, 0.10, 0], azimuth: 0, polar: 0.045, distance: 1.58 },
-  camera: { focus: [0.23, 0.32, -0.29], azimuth: 0.70, polar: 0.90, distance: 1.16 },
+  camera: { focus: [0.43, 0.16, -0.17], azimuth: 0.70, polar: 0.90, distance: 0.77 },
 };
 
 const metal = (color, metallic = 0.38, roughness = 0.42) =>
@@ -248,8 +248,8 @@ function makeRobot(scene, m) {
 function makeBelt(scene, m) {
   const { structure, steel, blueSteel, black, gunmetal, yellow, rubber } = m;
   const belt = group(scene, 0, 0, -0.150);
-  const minX = 0.052;
-  const maxX = geometry.beltEnd;
+  const minX = geometry.beltOutlet;
+  const maxX = geometry.beltInlet;
   const center = (minX + maxX) / 2;
   const length = maxX - minX;
   plate(belt, structure, length + 0.028, 0.019, 0.156, 0.012, center, 0.075, 0);
@@ -297,10 +297,10 @@ function makeBelt(scene, m) {
   };
   update(0);
   for (let i = 0; i < 5; i++) {
-    const strip = block(belt, yellow, 0.0065, 0.0008, 0.017, 0.441 + i * 0.016, 0.1087, 0.065);
-    strip.rotation.y = -0.56;
+    const strip = block(belt, yellow, 0.0065, 0.0008, 0.017, minX + 0.016 + i * 0.016, 0.1087, 0.065);
+    strip.rotation.y = 0.56;
   }
-  const name = label('CONVEYOR  /  +X', 0.190, { size: 48, background: '#233948' });
+  const name = label('CONVEYOR  /  −X', 0.190, { size: 48, background: '#233948' });
   name.position.set(0.338, 0.084, 0.079);
   belt.add(name);
   return update;
@@ -308,15 +308,17 @@ function makeBelt(scene, m) {
 
 function makeVision(scene, m) {
   const { structure, steel, gunmetal, black, cyan } = m;
-  const { scanX, scanY, postY, footWidth, footDepth, footBevel, lensBottom } = geometry.visionMount;
+  const { scanX, scanY, postY, footWidth, footDepth, footBevel,
+    housingWidth, housingDepth, housingBevel, lensBottom } = geometry.visionMount;
   const root = group(scene, scanX, 0, -scanY);
   const postOffset = scanY - postY;
-  const postBase = 0.010;
+  const footZ = 0.026;
+  const postBase = footZ + 0.008;
   const railZ = lensBottom + 0.041;
-  plate(root, structure, footWidth, 0.008, footDepth, 0.005, 0, 0.002, postOffset, footBevel);
+  plate(root, structure, footWidth, 0.008, footDepth, 0.005, 0, footZ, postOffset, footBevel);
   block(root, steel, 0.022, railZ - postBase, 0.022, 0, (railZ + postBase) / 2, postOffset);
   block(root, gunmetal, 0.018, 0.016, -postOffset + 0.022, 0, railZ, postOffset / 2);
-  plate(root, black, 0.058, 0.024, 0.044, 0.006, 0, lensBottom + 0.009, 0);
+  plate(root, black, housingWidth, 0.024, housingDepth, 0.006, 0, lensBottom + 0.009, 0, housingBevel);
   plate(root, gunmetal, 0.056, 0.007, 0.042, 0.005, 0, lensBottom + 0.034, 0);
   round(root, cyan, 0.012, 0.004, 0, lensBottom + 0.006, 0);
   round(root, black, 0.0075, 0.006, 0, lensBottom + 0.003, 0);
@@ -569,7 +571,8 @@ export function createScene(canvas) {
     robot.elbow.rotation.y = q[1];
     robot.wrist.position.y = -q[2];
     robot.tool.rotation.y = -q[3];
-    const object = state.object || { x: 0.17, y: 0.15, z: 0.128, visible: true, status: 'incoming' };
+    const [startX, startY, startZ] = geometry.objectStart;
+    const object = state.object || { x: startX, y: startY, z: startZ, visible: true, status: 'incoming' };
     const closeSpan = (state.captureTime || 0) - (state.touchTime || 0);
     const closing = state.phase === 'tracking' && object.status === 'tracked' && closeSpan > 0;
     const grip = state.vacuumOn ? 1 : closing

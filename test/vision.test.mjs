@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeCameraFrame, renderCameraFrame, orientationError, sortingTrays } from '../dist/vision.mjs';
-import { createSimulation, forwardKinematics } from '../dist/simulation.mjs';
+import { analyzeCameraFrame, renderCameraFrame, orientationError, sortingTrays, workpieceFeedX } from '../dist/vision.mjs';
+import { createSimulation, forwardKinematics, geometry } from '../dist/simulation.mjs';
 
 test('RGB image moments recover the centroid, shape, color and orientation without source pose metadata', () => {
   for (const shape of ['rectangle', 'l']) for (const color of ['cyan', 'orange']) {
     for (const degrees of [-179, -140, -90, -65, -20, 0, 30, 64, 100, 155, 179]) {
-      const object = { x: .1713, y: .1487, yaw: degrees * Math.PI / 180, shape, color };
+      const object = { x: workpieceFeedX + .0013, y: .1487, yaw: degrees * Math.PI / 180, shape, color };
       const source = renderCameraFrame(object);
       const frame = { width: source.width, height: source.height, data: source.data, calibration: source.calibration };
       const found = analyzeCameraFrame(frame);
@@ -20,7 +20,7 @@ test('RGB image moments recover the centroid, shape, color and orientation witho
 });
 
 test('blank camera images have no detections and rectangle symmetry differs from an L', () => {
-  const frame = renderCameraFrame({ x: .17, y: .15, yaw: 0, color: 'cyan', shape: 'rectangle', visible: false });
+  const frame = renderCameraFrame({ x: workpieceFeedX, y: .15, yaw: 0, color: 'cyan', shape: 'rectangle', visible: false });
   assert.equal(analyzeCameraFrame(frame), null);
   assert.ok(orientationError(Math.PI, 0, 'rectangle') < 1e-12);
   assert.ok(Math.abs(orientationError(Math.PI, 0, 'l') - Math.PI) < 1e-12);
@@ -33,7 +33,7 @@ test('vision measurements drive IK and q4, and successive mixed parts reach the 
   assert.deepEqual(state.pickPose, [state.camera.x, state.camera.y, state.camera.z, state.camera.yaw]);
   assert.ok(sim.start());
   let checkedTracking = false, previous = null, rigidSamples = 0;
-  for (let k = 0; k < 3600 && state.placed < 6; k++) {
+  for (let k = 0; k < 4800 && state.placed < 6; k++) {
     sim.tick(.01);
     assert.equal(state.fault, null);
     assert.equal(state.running, true);
@@ -98,12 +98,12 @@ test('defective products cannot increment either sorting tray and vision control
     assert.deepEqual(state.q, pose);
     assert.equal(state.vacuumOn, false);
   }
-  assert.ok(state.object.x > 0.55);
+  assert.ok(state.object.x >= geometry.beltOutlet && state.object.x < geometry.beltOutlet + .003);
   assert.equal(state.object.visible, true);
   assert.equal(state.placed, 0);
   assert.deepEqual(state.bins, { cyan: 0, orange: 0 });
   assert.equal(state.rejected, 1);
-  for (let i = 0; i < 600 && state.placed === 0; i += 1) sim.tick(.01);
+  for (let i = 0; i < 1000 && state.placed === 0; i += 1) sim.tick(.01);
   assert.equal(state.cycle, 2);
   assert.equal(state.placed, 1);
   assert.ok(state.events.some(({ kind }) => kind === 'bypassExit'));

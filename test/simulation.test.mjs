@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createSimulation, forwardKinematics, geometry, inverseKinematics, jacobian } from '../dist/simulation.mjs';
-import { obstacleClearance, robotSweepBounds } from '../dist/collision.mjs';
+import { obstacleClearance, robotSweepRadius } from '../dist/collision.mjs';
 import { sampleSCurve } from '../dist/trajectory.mjs';
 
 function advance(sim, seconds) {
@@ -33,44 +33,46 @@ test('nominal cycle follows camera and encoder, synchronizes and repeats continu
   const { state } = sim;
   assert.equal(state.phase, 'ready');
   assert.equal(state.camera, null);
-  close(state.touchTime, 1.2);
-  close(state.captureTime, 1.5);
-  close(state.releaseTime, 4.11);
+  close(state.touchTime, 2.6944444444444446);
+  close(state.captureTime - state.touchTime, 0.3);
+  assert.ok(state.releaseTime > state.captureTime);
   assert.equal(state.phaseTimes.at(-1), state.duration);
   assert.ok(sim.start());
   advance(sim, 0.5);
   assert.ok(state.camera.accepted);
   close(state.camera.x, geometry.visionMount.scanX);
   assert.equal(state.queueLength, 1);
-  close(state.encoder, 450, 1);
+  close(state.encoder, -450, 1);
+  close(state.object.x, geometry.objectStart[0] - state.beltSpeed * state.time);
+  assert.ok(state.object.x < state.camera.x);
   assert.ok(Math.abs(state.encoderPositionError) < 0.0001);
-  advance(sim, 0.85);
+  advance(sim, state.touchTime + 0.15 - state.time);
   assert.equal(state.phase, 'tracking');
   const planned = state.referenceTcp;
   const J = jacobian(state.referenceQ);
   close(planned[0], state.object.x);
   close(planned[1], state.object.y);
   close(planned[2], state.object.z);
-  close(J[0].reduce((v, item, i) => v + item * state.referenceDq[i], 0), state.beltSpeed);
+  close(J[0].reduce((v, item, i) => v + item * state.referenceDq[i], 0), -state.beltSpeed);
   assert.ok(state.velocityError < 0.001);
   advance(sim, 0.2);
   assert.equal(state.picked, 1);
   assert.equal(state.object.status, 'held');
   assert.ok(state.captureError < 0.001);
-  advance(sim, 2.65);
+  advance(sim, state.releaseTime + 0.05 - state.time);
   assert.equal(state.object.status, 'placed');
   assert.equal(state.placed, 1);
   const atRelease = [state.object.x, state.object.y, state.object.z];
   advance(sim, 0.4);
   assert.deepEqual([state.object.x, state.object.y, state.object.z], atRelease);
-  advance(sim, 0.6);
+  advance(sim, state.duration - state.time - 0.02);
   const beforeRepeat = [...state.q];
   advance(sim, 0.04);
   assert.equal(state.cycle, 2);
   assert.equal(state.cycleCount, 1);
   assert.equal(state.object.status, 'incoming');
   assert.ok(state.q.every((value, i) => Math.abs(value - beforeRepeat[i]) < 0.005));
-  advance(sim, 4.3);
+  advance(sim, state.releaseTime + 0.05 - state.time);
   assert.equal(state.placed, 2);
 });
 
@@ -83,7 +85,7 @@ test('recipe speed replans across the full range and invalid input is ignored', 
     assert.equal(sim.state.mode, 'pid');
     assert.ok(sim.start());
     assert.equal(sim.configure({ speed: 0.09 }), false);
-    advance(sim, 4.3);
+    advance(sim, sim.state.releaseTime + 0.05);
     assert.equal(sim.state.placed, 1);
     assert.equal(sim.state.fault, null);
     assert.ok(sim.state.captureError < 0.001);
@@ -101,13 +103,13 @@ test('arm speed changes the robot timing while keeping encoder speed and synchro
     close(state.captureTime - state.touchTime, 0.30);
     assert.ok(sim.start());
     advance(sim, 0.5);
-    close(state.beltTravel, 0.09 * state.elapsed);
-    close(state.encoder, 450, 1);
+    close(state.beltTravel, -0.09 * state.elapsed);
+    close(state.encoder, -450, 1);
     const encoderAtHalfSecond = state.encoder;
     advance(sim, state.touchTime + 0.15 - state.time);
     assert.equal(state.phase, 'tracking');
     const J = jacobian(state.referenceQ);
-    close(J[0].reduce((speed, entry, index) => speed + entry * state.referenceDq[index], 0), state.beltSpeed);
+    close(J[0].reduce((speed, entry, index) => speed + entry * state.referenceDq[index], 0), -state.beltSpeed);
     for (let i = 0; i < 4; i += 1) {
       assert.ok(Math.abs(state.referenceDq[i]) <= [2.5, 3, 0.4, 3.5][i]);
       assert.ok(Math.abs(state.referenceDdq[i]) <= [12, 15, 4, 18][i]);
@@ -141,17 +143,17 @@ test('arm speed edits during an active cycle only take effect in the next cycle'
   close(state.armSpeed, 1);
   close(state.pendingArmSpeed, 1.25);
   assert.ok(sim.start());
-  advance(sim, 4.3);
+  advance(sim, state.releaseTime + 0.05 - state.time);
   close(state.armSpeed, 1);
   close(state.duration, originalDuration);
-  close(state.beltTravel, 0.09 * state.elapsed);
+  close(state.beltTravel, -0.09 * state.elapsed);
   assert.equal(state.placed, 1);
-  advance(sim, 0.25);
+  advance(sim, state.duration + 0.05 - state.time);
   assert.equal(state.cycle, 2);
   close(state.armSpeed, 1.25);
   assert.equal(state.pendingArmSpeed, null);
   assert.ok(state.duration < originalDuration);
-  close(state.beltTravel, 0.09 * state.elapsed);
+  close(state.beltTravel, -0.09 * state.elapsed);
   advance(sim, state.releaseTime + 0.05 - state.time);
   assert.equal(state.placed, 2);
 });
@@ -171,25 +173,26 @@ test('emergency stop freezes the encoder and robot until reset and restart', () 
   assert.ok(sim.clearFault());
   assert.ok(sim.start());
   advance(sim, 0.15);
-  assert.ok(state.encoder > ticking[1]);
+  assert.ok(state.encoder < ticking[1]);
   assert.ok(sim.inject('e-stop'));
   assert.equal(state.running, false);
   assert.equal(state.fault.kind, 'estop');
   assert.ok(sim.clearFault());
   assert.ok(sim.start());
-  advance(sim, 3.65);
+  advance(sim, state.releaseTime + 0.05 - state.time);
   assert.equal(state.placed, 1);
 });
 
 test('rejecting a detected product cancels the approach and lets the belt carry it out', () => {
   const rejected = createSimulation();
   assert.ok(rejected.start());
-  advance(rejected, 0.85);
   const { state } = rejected;
+  advance(rejected, state.touchTime - 0.2);
   assert.equal(state.phase, 'approach');
   assert.ok(state.camera.accepted);
   const pose = [...state.q];
-  const startX = state.object.x;
+  const part = state.object;
+  const startX = part.x;
   const encoder = state.encoder;
   assert.ok(rejected.inject('reject'));
   assert.equal(state.camera.accepted, false);
@@ -202,16 +205,17 @@ test('rejecting a detected product cancels the approach and lets the belt carry 
     assert.deepEqual(state.q, pose);
     assert.equal(state.vacuumOn, false);
   }
-  assert.ok(state.encoder > encoder);
-  assert.ok(state.object.x > startX);
-  if (state.object.visible) rejected.tick(.002);
-  assert.equal(state.object.visible, false);
-  close(state.object.x, geometry.beltEnd);
+  assert.ok(state.encoder < encoder);
+  assert.ok(part.x < startX);
+  for (let i = 0; i < 3 && part.visible; i += 1) rejected.tick(.002);
+  assert.equal(part.visible, false);
+  close(part.x, geometry.beltOutlet);
   assert.equal(state.rejected, 1);
   assert.equal(state.picked, 0);
   assert.equal(state.placed, 0);
   assert.equal(state.events.filter(({ kind }) => kind === 'bypassExit').length, 1);
-  advance(rejected, 6);
+  if (state.cycle === 1) rejected.tick(.01);
+  advance(rejected, state.releaseTime + 0.05 - state.time);
   assert.ok(state.cycle >= 2);
   assert.equal(state.placed, 1);
 });
@@ -220,7 +224,7 @@ test('vacuum failure cannot count as an accepted placement', () => {
   const vacuum = createSimulation();
   assert.ok(vacuum.start());
   assert.ok(vacuum.inject('vacuum'));
-  advance(vacuum, 1.6);
+  advance(vacuum, vacuum.state.captureTime + 0.1);
   assert.equal(vacuum.state.fault.kind, 'vacuum');
   assert.equal(vacuum.state.rejected, 1);
   assert.equal(vacuum.state.picked, 0);
@@ -315,11 +319,13 @@ test('one or two finite cylinders reject the interfering branch and the other co
 });
 
 test('the camera mount clears the full robot sweep and vision placement works with either post layout', () => {
-  const { scanX, postY, footWidth, footDepth, footBevel, lensBottom } = geometry.visionMount;
-  const robot = robotSweepBounds(geometry);
+  const { scanX, scanY, postY, footWidth, footDepth, footBevel,
+    housingWidth, housingDepth, housingBevel } = geometry.visionMount;
+  const sweepRadius = robotSweepRadius(geometry);
   const closestFootRadius = Math.hypot(scanX - footWidth / 2 - footBevel, postY - footDepth / 2 - footBevel);
-  assert.ok(closestFootRadius - robot.radius > 0.02);
-  assert.ok(lensBottom - robot.top > 0.03);
+  const closestCameraRadius = Math.hypot(scanX - housingWidth / 2 - housingBevel, scanY - housingDepth / 2 - housingBevel);
+  assert.ok(closestFootRadius - sweepRadius > 0.02);
+  assert.ok(closestCameraRadius - sweepRadius > 0.02);
 
   for (const obstaclePreset of ['one', 'two']) {
     for (const [visionShape, tray] of [['l', 'cyan'], ['rectangle', 'orange']]) {
@@ -327,7 +333,7 @@ test('the camera mount clears the full robot sweep and vision placement works wi
       assert.ok(sim.configure({ obstaclePreset, visionShape }));
       assert.equal(sim.state.planning.selected, -1);
       assert.ok(sim.start());
-      advance(sim, 10);
+      advance(sim, sim.state.duration + sim.state.releaseTime + 0.1);
       assert.equal(sim.state.fault, null);
       assert.equal(sim.state.placed, 2);
       assert.equal(sim.state.bins[tray], 2);

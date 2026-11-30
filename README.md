@@ -40,7 +40,7 @@ Có thể chạy từ terminal bằng `python serve.py`. Để yêu cầu một 
 
 ## 3. Mô hình SCARA, DH và vùng làm việc
 
-Bốn bậc tự do gồm quay vai J1, quay khuỷu J2, trượt đứng J3 và quay cổ tay J4. Gốc tọa độ ở tâm đáy robot, trục Z hướng lên và băng tải đi theo +X. Chiều dương q3 làm đầu gắp đi xuống. Mã tính toán dùng m, rad, kg, s, N và N·m. Giao diện chuyển vị trí sang mm và góc sang độ.
+Bốn bậc tự do gồm quay vai J1, quay khuỷu J2, trượt đứng J3 và quay cổ tay J4. Gốc tọa độ ở tâm đáy robot, trục Z hướng lên và băng tải đi theo −X. Chiều dương q3 làm đầu gắp đi xuống. Mã tính toán dùng m, rad, kg, s, N và N·m. Giao diện chuyển vị trí sang mm và góc sang độ.
 
 | Thông số hình học | Giá trị | Khớp | Giới hạn |
 |---|---:|---|---:|
@@ -124,7 +124,7 @@ flowchart LR
 ```
 
 1. **Đo vật.** Mỗi chu kỳ nhận dạng cấp một vật với vị trí và góc thay đổi. Ảnh RGB tổng hợp có kích thước **240 × 200 pixel** và tỷ lệ **0,5 mm/pixel**. Thuật toán tách vùng theo màu, chọn miền liên thông lớn nhất, rồi tính tâm và trục chính bằng mômen diện tích. Mômen bậc ba phân biệt hai hướng đối nhau của chữ L. Chữ nhật được xét theo đối xứng 180°.
-2. **Cập nhật vị trí.** Chốt tọa độ và mốc encoder khi chụp ảnh. Với số xung hiện tại $n$, mốc $n_0$ và bước $p_e=0{,}1\,\mathrm{mm/xung}$, tọa độ dọc băng ước lượng là $x=x_\mathrm{ảnh}+(n-n_0)p_e$. Ảnh cung cấp Y và yaw. Vật đạt được đưa vào hàng đợi gắp.
+2. **Cập nhật vị trí.** Chốt tọa độ và mốc encoder khi chụp ảnh. Với số xung có dấu $n$, mốc $n_0$ và bước $p_e=0{,}1\,\mathrm{mm/xung}$, tọa độ dọc băng ước lượng là $x=x_\mathrm{ảnh}+(n-n_0)p_e$. Số xung giảm khi băng chạy về phía −X. Ảnh cung cấp Y và yaw. Vật đạt được đưa vào hàng đợi gắp.
 3. **Đón và đồng tốc.** Lập quỹ đạo tới điểm chạm dự đoán. Trong cửa sổ **0,30 s**, tham chiếu đầu gắp đi theo vật với cùng vận tốc dọc X. Mô hình kiểm tra sai số khoảng cách dưới 4 mm và sai số vận tốc tương đối dưới 35 mm/s tại lúc xác nhận gắp. Khi bật nhận dạng, còn kiểm tra sai số hướng dưới 3°.
 4. **Nâng, căn hướng và thả.** Giữ độ lệch của vật so với đầu gắp trong suốt quá trình mang. Khi gắp, $\psi$ bám góc từ ảnh. Khi đặt, $\psi$ được đưa về hướng chuẩn **0°** của khay. Trong chế độ nhận dạng, bộ đếm chỉ tăng khi sai lệch đặt không vượt **4 mm và 3°**.
 
@@ -133,13 +133,13 @@ flowchart LR
 | **A** | Chữ L màu xanh | (190, −190, 125) mm |
 | **B** | Chữ nhật màu cam | (320, −190, 125) mm |
 
-Hình dạng và màu phải khớp cùng một khay. Camera đặt trên giá cao hơn hành trình của cổ tay, với chân đỡ ngoài vùng quét của robot. Điểm quét trên băng tải giữ nguyên ở X = 195 mm khi đổi nhánh khuỷu.
+Hình dạng và màu phải khớp cùng một khay. Camera đặt ở đầu cấp tại X = 530 mm. Vỏ camera và chân đỡ nằm ngoài vùng quét của robot. Vật đi theo chiều −X, từ đầu cấp qua vùng gắp đến đầu ra tại X = 52 mm.
 
 Khi camera phát hiện sản phẩm lỗi, hệ thống loại vật khỏi hàng đợi, hủy lượt gắp và giữ robot ở tư thế hiện tại. Vật chuyển sang màu đỏ trong cảnh 3D và đi hết băng tải. Sau đó hệ thống tự cấp sản phẩm mới. Bộ đếm của hai khay giữ nguyên trong lượt bỏ qua.
 
 Cảnh 3D đánh dấu đường viền riêng trên mỗi khay và hiển thị vật vừa đặt gần nhất của khay đó.
 
-Băng tải mặc định chạy **0,09 m/s**, điều chỉnh từ **0,05 đến 0,14 m/s** ở trạng thái sẵn sàng. Tốc độ cánh tay **80–125%** điều chỉnh lập quỹ đạo của robot. Nếu đổi khi đang chạy, giá trị mới áp dụng từ lượt kế tiếp. Vận tốc băng và thời gian bám 0,30 s vẫn theo thông số riêng. Trong chế độ **gắp cơ bản**, cấu hình danh định có các mốc chạm **1,20 s**, xác nhận gắp **1,50 s** và nhả **4,11 s**. Khi bật nhận dạng, các mốc thay đổi theo vị trí, hướng và khay đích.
+Băng tải mặc định chạy **0,09 m/s** theo −X. Có thể chỉnh tốc độ từ **0,05 đến 0,14 m/s** ở trạng thái sẵn sàng. Tốc độ cánh tay **80–125%** điều chỉnh lập quỹ đạo của robot. Nếu đổi khi đang chạy, giá trị mới áp dụng từ lượt kế tiếp. Vận tốc băng và thời gian bám 0,30 s vẫn theo thông số riêng. Trong chế độ **gắp cơ bản**, cấu hình danh định có các mốc chạm **2,69 s**, xác nhận gắp **2,99 s** và nhả **5,60 s**. Khi bật nhận dạng, các mốc thay đổi theo vị trí, hướng và khay đích.
 
 ## 5. Lập quỹ đạo và chọn nhánh khuỷu
 
