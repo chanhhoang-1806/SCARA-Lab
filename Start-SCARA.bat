@@ -1,0 +1,33 @@
+@echo off
+setlocal
+title SCARA Lab - Mo phong robot 3D
+pushd "%~dp0" || exit /b 1
+set "SCARA_PORT=8082"
+if not "%~1"=="" set "SCARA_PORT=%~1"
+set "SCARA_PYTHON="
+set "SCARA_PY_ARGS="
+where.exe py.exe >nul 2>&1
+if not errorlevel 1 (
+  py -3 -c "import sys; sys.exit(sys.version_info < (3, 9))" >nul 2>&1
+  if not errorlevel 1 (
+    set "SCARA_PYTHON=py.exe"
+    set "SCARA_PY_ARGS=-3"
+  )
+)
+if not defined SCARA_PYTHON for /f "delims=" %%I in ('where.exe python.exe 2^>nul') do if not defined SCARA_PYTHON (
+  "%%I" -c "import sys; sys.exit(sys.version_info < (3, 9))" >nul 2>&1
+  if not errorlevel 1 set "SCARA_PYTHON=%%I"
+)
+if not defined SCARA_PYTHON for /f "delims=" %%I in ('powershell.exe -NoProfile -Command "Get-AppxPackage -Name OpenAI.CodexPrimaryRuntime ^| ForEach-Object { Join-Path $_.InstallLocation 'dependencies/python/python.exe' }" 2^>nul') do if exist "%%I" set "SCARA_PYTHON=%%I"
+if not defined SCARA_PYTHON (
+  echo Can cai Python 3.9 tro len tu https://www.python.org/downloads/ de chay SCARA Lab.
+  pause
+  popd
+  exit /b 1
+)
+echo SCARA Lab - Nhan Ctrl+C de dung.
+"%SCARA_PYTHON%" %SCARA_PY_ARGS% serve.py "%SCARA_PORT%" --open
+set "SCARA_EXIT=%ERRORLEVEL%"
+if not "%SCARA_EXIT%"=="0" pause
+popd
+exit /b %SCARA_EXIT%
