@@ -2,8 +2,6 @@
 setlocal
 title SCARA Lab - Mo phong robot 3D
 pushd "%~dp0" || exit /b 1
-set "SCARA_PORT=8082"
-if not "%~1"=="" set "SCARA_PORT=%~1"
 set "SCARA_PYTHON="
 set "SCARA_PY_ARGS="
 where.exe py.exe >nul 2>&1
@@ -26,7 +24,11 @@ if not defined SCARA_PYTHON (
   exit /b 1
 )
 echo SCARA Lab - Nhan Ctrl+C de dung.
-"%SCARA_PYTHON%" %SCARA_PY_ARGS% serve.py "%SCARA_PORT%" --open
+if "%~1"=="" (
+  "%SCARA_PYTHON%" %SCARA_PY_ARGS% serve.py --open
+) else (
+  "%SCARA_PYTHON%" %SCARA_PY_ARGS% serve.py "%~1" --open
+)
 set "SCARA_EXIT=%ERRORLEVEL%"
 if not "%SCARA_EXIT%"=="0" pause
 popd
