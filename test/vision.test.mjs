@@ -14,7 +14,7 @@ test('RGB image moments recover the centroid, shape, color and orientation witho
       assert.equal(found.color, color);
       assert.ok(Math.hypot(found.x - object.x, found.y - object.y) < .0005);
       assert.ok(orientationError(found.yaw, object.yaw, shape) < 1.2 * Math.PI / 180);
-      assert.equal(found.tray, sortingTrays[color].id);
+      assert.equal(found.tray, sortingTrays[color].shape === shape ? sortingTrays[color].id : null);
     }
   }
 });
@@ -60,6 +60,8 @@ test('vision measurements drive IK and q4, and successive mixed parts reach the 
   for (const item of state.placedItems) {
     const tray = sortingTrays[item.color];
     assert.equal(item.tray, tray.id);
+    assert.equal(item.shape, item.tray === 'A' ? 'l' : 'rectangle');
+    assert.equal(item.color, item.tray === 'A' ? 'cyan' : 'orange');
     assert.ok(Math.hypot(item.x - tray.pose[0], item.y - tray.pose[1], item.z - tray.pose[2]) < .004);
     assert.ok(orientationError(item.yaw, tray.pose[3], item.shape) < 3 * Math.PI / 180);
   }

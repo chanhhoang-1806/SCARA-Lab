@@ -8,8 +8,8 @@ export const partColors = Object.freeze({
   cyan: Object.freeze([68, 202, 200]), orange: Object.freeze([241, 154, 74]),
 });
 export const sortingTrays = Object.freeze({
-  cyan: Object.freeze({ id: 'A', name: 'Khay A · xanh', pose: Object.freeze([0.19, -0.19, 0.125, 0]) }),
-  orange: Object.freeze({ id: 'B', name: 'Khay B · cam', pose: Object.freeze([0.32, -0.19, 0.125, 0]) }),
+  cyan: Object.freeze({ id: 'A', shape: 'l', name: 'Khay A · chữ L xanh', pose: Object.freeze([0.19, -0.19, 0.125, 0]) }),
+  orange: Object.freeze({ id: 'B', shape: 'rectangle', name: 'Khay B · chữ nhật cam', pose: Object.freeze([0.32, -0.19, 0.125, 0]) }),
 });
 
 const width = 0.040, depth = 0.032, leg = 0.012;
@@ -56,9 +56,11 @@ export function generateWorkpiece(seed = 1, cycle = 1, mode = 'mixed') {
     n ^= n + Math.imul(n ^ n >>> 7, n | 61);
     return ((n ^ n >>> 14) >>> 0) / 4294967296;
   };
-  return { x: .164 + .012 * random(), y: .139 + .022 * random(), z: .128,
-    yaw: (-65 + 130 * random()) * PI / 180, color: random() < .5 ? 'cyan' : 'orange',
-    shape: mode === 'mixed' ? (random() < .5 ? 'rectangle' : 'l') : mode, id: cycle };
+  const x = .164 + .012 * random();
+  const y = .139 + .022 * random();
+  const yaw = (-65 + 130 * random()) * PI / 180;
+  const shape = mode === 'mixed' ? (random() < .5 ? 'l' : 'rectangle') : mode;
+  return { x, y, z: .128, yaw, shape, color: shape === 'l' ? 'cyan' : 'orange', id: cycle };
 }
 
 // This creates an RGB camera image only. The detector below does not receive the source pose.
@@ -149,7 +151,8 @@ export function analyzeCameraFrame(frame) {
   const bounds = [Math.min(...best.map(i => i % w)), Math.min(...best.map(i => Math.floor(i / w))),
     Math.max(...best.map(i => i % w)), Math.max(...best.map(i => Math.floor(i / w)))];
   return { x, y, z: .128, yaw: angle, shape, color, pixels: best.length, fill, bounds,
-    symmetry: shape === 'rectangle' ? PI : 2 * PI, tray: sortingTrays[color].id };
+    symmetry: shape === 'rectangle' ? PI : 2 * PI,
+    tray: sortingTrays[color].shape === shape ? sortingTrays[color].id : null };
 }
 
 export function orientationError(actual, target, shape = 'rectangle') {

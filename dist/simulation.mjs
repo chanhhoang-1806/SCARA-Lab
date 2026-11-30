@@ -431,15 +431,15 @@ export function createSimulation(initial = {}) {
   let graspOffset = null;
 
   function prepareWorkpiece(cycle, settings = state) {
-    if (!settings.visionEnabled) return { workpiece: { ...poseObject(objectStart), shape: 'rectangle', color: 'cyan', id: cycle },
+    if (!settings.visionEnabled) return { workpiece: { ...poseObject(objectStart), shape: sortingTrays.cyan.shape, color: 'cyan', id: cycle },
       pickPose: [...objectStart], placePose: [...place], detection: null, cameraFrame: null };
     const workpiece = generateWorkpiece(settings.visionSeed, cycle, settings.visionShape);
     const cameraFrame = renderCameraFrame(workpiece);
     const detection = analyzeCameraFrame(cameraFrame);
-    // Only measured image features enter the IK planner and color-based destination selection.
+    // Only measured image features enter the IK planner and tray selection.
     return { workpiece, cameraFrame, detection,
-      pickPose: [detection.x, detection.y, detection.z, detection.yaw],
-      placePose: [...sortingTrays[detection.color].pose] };
+      pickPose: detection?.tray ? [detection.x, detection.y, detection.z, detection.yaw] : [...objectStart],
+      placePose: detection?.tray ? [...sortingTrays[detection.color].pose] : [...place] };
   }
 
   function moveHeldObject() {
@@ -487,21 +487,22 @@ export function createSimulation(initial = {}) {
     Object.assign(state, motion, {
       time: 0, phase: 'ready', phaseIndex: -1, jogging: false, ddq: [...ZERO], effort: [...ZERO],
       target: [...state.pickPose], object: { ...state.workpiece, status: state.visionEnabled ? 'tracked' : 'incoming', visible: true },
-      camera: state.visionEnabled ? { ...state.detection, frame: state.cameraFrame, time: 0, encoder: state.encoder, accepted: true } : null,
-      queueLength: state.visionEnabled ? 1 : 0, vacuumOn: false, placementError: null,
+      camera: state.visionEnabled && state.detection
+        ? { ...state.detection, frame: state.cameraFrame, time: 0, encoder: state.encoder, accepted: Boolean(state.detection.tray) } : null,
+      queueLength: state.cameraFrame && state.detection?.tray ? 1 : 0, vacuumOn: false, placementError: null,
       touchTime: plan?.touchTime ?? null, captureTime: plan?.captureTime ?? null, releaseTime: plan?.releaseTime ?? null,
       duration: plan?.duration ?? 0, phaseTimes: plan ? [...plan.edges.slice(0, 8), plan.duration] : [0],
       elbow: plan?.elbow ?? null,
       encoderPositionError: null, captureError: null,
     });
     updateTelemetry(ref);
-    if (state.visionEnabled) log('vision', 'Ảnh đã nhận dạng ' + (state.detection.shape === 'l' ? 'vật chữ L' : 'vật chữ nhật')
+    if (state.camera?.accepted) log('vision', 'Ảnh đã nhận dạng ' + (state.detection.shape === 'l' ? 'vật chữ L' : 'vật chữ nhật')
       + ' · ' + (state.detection.color === 'cyan' ? 'xanh' : 'cam') + ' · góc '
       + (state.detection.yaw * 180 / Math.PI).toFixed(1) + '°. Đích: ' + sortingTrays[state.detection.color].name + '.', 'success');
-    if (state.visionEnabled && rejectPending) {
+    if (state.visionEnabled && (rejectPending || !state.camera?.accepted)) {
       rejectPending = false;
-      state.camera.accepted = false;
-      rejectObject('Phát hiện sản phẩm lỗi. Vật bị loại khỏi hàng đợi gắp.');
+      if (state.camera) state.camera.accepted = false;
+      rejectObject('Sản phẩm lỗi hoặc không khớp hình dạng và màu của khay nhận.');
     }
   }
 
@@ -610,7 +611,7 @@ export function createSimulation(initial = {}) {
     const [x, y, z, yaw] = conveyorPose(state.beltSpeed, state.time, source);
     Object.assign(object, { x, y, z, yaw, visible: x <= beltExit + EPS });
     state.target = [x, y, z, yaw];
-    if (!state.camera && x >= CAMERA_X - EPS) {
+    if (!state.visionEnabled && !state.camera && x >= CAMERA_X - EPS) {
       state.camera = { x, y, z, yaw, time: state.time, encoder: state.encoder, accepted: !rejectPending };
       if (rejectPending) {
         rejectPending = false;
@@ -692,7 +693,7 @@ export function createSimulation(initial = {}) {
     while (state.running && pendingTime >= MAX_STEP - EPS) {
       if (state.time >= plan.duration - EPS && !nextCycle()) break;
       const nextEdge = plan.edges.find((time) => time > state.time + EPS) ?? plan.duration;
-      const scanTime = !state.camera ? (CAMERA_X - objectStart[0]) / state.beltSpeed : Infinity;
+      const scanTime = !state.visionEnabled && !state.camera ? (CAMERA_X - objectStart[0]) / state.beltSpeed : Infinity;
       const untilScan = scanTime > state.time + EPS ? scanTime - state.time : Infinity;
       const h = Math.min(MAX_STEP, nextEdge - state.time, untilScan);
       const ref = samplePlan(plan, state.time);

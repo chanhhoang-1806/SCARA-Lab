@@ -56,7 +56,7 @@ Bản web mặc định bật **Nhận dạng và căn hướng q4**. Mỗi chu 
 
 Ảnh nhìn từ trên được tổng hợp thành khung RGB 240 × 200 pixel với hiệu chuẩn 0,5 mm/pixel. Thuật toán JavaScript phân vùng theo màu, tìm miền liên thông lớn nhất và tính tâm cùng mômen diện tích để ước lượng góc. Mômen bậc ba giải quyết sự đối nhau 180° của trục PCA với vật chữ L. Hình chữ nhật có hai hướng tương đương cách nhau 180°.
 
-Tâm và góc từ ảnh đi trực tiếp vào động học ngược; màu xanh chọn khay A, màu cam chọn khay B. Khớp q4 theo hướng vật khi gắp, sau đó căn vật về hướng chuẩn 0° của khay. Theo DH chuẩn, `ψ = q1 + q2 − q4`. Độ lệch gắp giữa vật và đầu kẹp được giữ nguyên khi mang vật. Bộ đếm chỉ tăng nếu sai số vị trí dưới 4 mm và sai số góc dưới 3°. Cảnh 3D hiển thị vật đặt gần nhất trong mỗi khay.
+Tâm và góc từ ảnh đi trực tiếp vào động học ngược; Khay A nhận vật chữ L màu xanh, khay B nhận vật chữ nhật màu cam. Khớp q4 theo hướng vật khi gắp, sau đó căn vật về hướng chuẩn 0° của khay. Theo DH chuẩn, `ψ = q1 + q2 − q4`. Độ lệch gắp giữa vật và đầu kẹp được giữ nguyên khi mang vật. Bộ đếm chỉ tăng nếu sai số vị trí dưới 4 mm và sai số góc dưới 3°. Cảnh 3D hiển thị vật đặt gần nhất trong mỗi khay.
 
 Ảnh chụp trước chuyển động robot ở đầu chu kỳ; encoder cập nhật tọa độ X sau đó. Mô hình chưa bao gồm nhiễu, che khuất hoặc hiệu chuẩn camera thực tế. Tắt nhận dạng để thử chế độ gắp cơ bản.
 

@@ -131,14 +131,14 @@
         <div class="card-body vision-layout">
           <figure class="vision-image"><canvas id="vision-canvas" width="720" height="600" aria-label="Ảnh RGB giả lập nhìn từ trên, có tâm và hướng vật nhận dạng"></canvas><figcaption id="vision-frame-caption">Ảnh camera giả lập</figcaption></figure>
           <div class="vision-info">
-            <div class="vision-settings"><label class="vision-switch"><input type="checkbox" id="vision-enabled" checked>Nhận dạng và căn hướng q4</label><label>Vật gắp<span class="select-wrap"><select id="vision-shape"><option value="mixed">Hỗn hợp chữ nhật / chữ L</option><option value="rectangle">Chữ nhật</option><option value="l">Chữ L</option></select></span></label><button class="button secondary" id="vision-new-lot" type="button">Đổi lô vật</button></div>
+            <div class="vision-settings"><label class="vision-switch"><input type="checkbox" id="vision-enabled" checked>Nhận dạng và căn hướng q4</label><label>Vật gắp<span class="select-wrap"><select id="vision-shape"><option value="mixed">Hỗn hợp hai loại</option><option value="l">Chữ L xanh · Khay A</option><option value="rectangle">Chữ nhật cam · Khay B</option></select></span></label><button class="button secondary" id="vision-new-lot" type="button">Đổi lô vật</button></div>
             <dl class="vision-metrics">
               <div><dt>Hình dạng</dt><dd id="vision-shape-name">—</dd></div><div><dt>Tâm ảnh X / Y</dt><dd id="vision-center">—</dd></div>
               <div><dt>Góc vật θ</dt><dd id="vision-angle">—</dd></div><div><dt>Màu nhận dạng</dt><dd id="vision-color">—</dd></div>
               <div><dt>Góc khớp q4</dt><dd id="vision-wrist">—</dd></div><div><dt>Hướng đầu gắp ψ</dt><dd id="vision-tcp-yaw">—</dd></div>
               <div><dt>Khay nhận</dt><dd id="vision-destination">—</dd></div><div><dt>Sai số góc đặt</dt><dd id="vision-place-error">—</dd></div>
             </dl>
-            <div class="vision-bins"><div><span class="bin-color cyan"></span><span>Khay A · xanh</span><strong id="vision-bin-a">0</strong></div><div><span class="bin-color orange"></span><span>Khay B · cam</span><strong id="vision-bin-b">0</strong></div></div>
+            <div class="vision-bins"><div><span class="bin-color cyan"></span><span>Khay A · chữ L xanh</span><strong id="vision-bin-a">0</strong></div><div><span class="bin-color orange"></span><span>Khay B · chữ nhật cam</span><strong id="vision-bin-b">0</strong></div></div>
             <p class="vision-message" id="vision-motion" aria-live="polite"></p>
             <p class="vision-note">Đổi lô, hình dạng hoặc chế độ khi trạm sẵn sàng. Mỗi chu kỳ cấp một vật có vị trí và góc ngẫu nhiên trên băng tải.</p>
           </div>
@@ -258,7 +258,7 @@
         </div></section>
         <section class="card results-card"><div class="card-head"><div><h2>Xử lý ảnh giả lập &amp; vai trò q4</h2><p>Nhận dạng từ ảnh RGB tổng hợp, không cần camera thật</p></div><svg class="head-icon" aria-hidden="true"><use href="#i-camera"/></svg></div><div class="card-body prose">
           <p>Mỗi chu kỳ tạo một vật chữ nhật hoặc chữ L có vị trí và góc ngẫu nhiên trên băng tải. Ảnh nhìn từ trên có độ phân giải 240 × 200 pixel, với hiệu chuẩn 0,5 mm/pixel. Bộ nhận dạng phân vùng theo màu, tìm miền liên thông lớn nhất, tính tâm và mômen diện tích để ước lượng góc vật. Mômen bậc ba phân biệt hai hướng ngược nhau của vật chữ L; vật chữ nhật có hai hướng tương đương cách nhau 180°.</p>
-          <p>Tâm và góc nhận dạng được đưa vào động học ngược. Màu xanh chọn khay A, màu cam chọn khay B. Hai khay có hướng chuẩn 0°. Khi gắp, đầu kẹp khớp hướng vật; khi di chuyển, khớp q4 xoay để vật về hướng chuẩn trước khi hạ. Liên kết gắp giữ nguyên độ lệch giữa vật và đầu kẹp, nên sai số nhận dạng còn được phản ánh ở sai số góc đặt.</p>
+          <p>Tâm và góc nhận dạng được đưa vào động học ngược. Khay A nhận vật chữ L màu xanh. Khay B nhận vật chữ nhật màu cam. Hai khay có hướng chuẩn 0°. Khi gắp, đầu kẹp khớp hướng vật. Khi di chuyển, khớp q4 xoay để vật về hướng chuẩn trước khi hạ. Liên kết gắp giữ nguyên độ lệch giữa vật và đầu kẹp, nên sai số nhận dạng còn được phản ánh ở sai số góc đặt.</p>
           <p class="formula">ψ = q1 + q2 − q4 · q4 = q1 + q2 − ψ</p>
           <p>Ảnh được chụp trước chuyển động robot ở đầu chu kỳ, khi vật nằm trong vùng camera. Encoder tiếp tục cập nhật vị trí dọc băng tải. Bộ đếm khay chỉ tăng khi vật được đặt trong ngưỡng 4 mm và 3°. Đây là mô phỏng ảnh tổng hợp, chưa bao gồm nhiễu, che khuất hoặc hiệu chuẩn camera thực tế.</p>
         </div></section>

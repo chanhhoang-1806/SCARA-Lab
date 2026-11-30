@@ -352,19 +352,15 @@ function makeOutput(scene, m) {
   plate(root, blueSteel, 0.110, 0.008, 0.105, 0.008, 0, 0.096, 0);
   plate(root, gunmetal, 0.098, 0.004, 0.090, 0.007, 0, 0.104, 0);
   const ink = color === 'cyan' ? 0x70e3dd : 0xf5ac63;
-  lineSegments(root, [
-    [-.023, .1105, -.016], [.023, .1105, -.016], [.023, .1105, -.016], [.023, .1105, .016],
-    [.023, .1105, .016], [-.023, .1105, .016], [-.023, .1105, .016], [-.023, .1105, -.016],
-    [-.016, .1106, 0], [.016, .1106, 0], [.016, .1106, 0], [.011, .1106, -.004],
-    [.016, .1106, 0], [.011, .1106, .004],
-  ], ink, .85);
+  const outline = partOutline(tray.shape).map(([x, y]) => [x * 1.2, .1105, -y * 1.2]);
+  lineSegments(root, outline.flatMap((point, index) => [point, outline[(index + 1) % outline.length]]), ink, .85);
   lineSegments(root, [
     [-0.044, 0.1095, -0.032], [-0.032, 0.1095, -0.032],
     [-0.044, 0.1095, -0.032], [-0.044, 0.1095, -0.020],
     [0.044, 0.1095, 0.032], [0.031, 0.1095, 0.032],
     [0.044, 0.1095, 0.032], [0.044, 0.1095, 0.020],
   ], 0x71bdad, 0.65);
-  const id = label('TRAY ' + tray.id + ' / 0 deg', 0.093, { size: 43, color: color === 'cyan' ? '#9cfff7' : '#ffc990' });
+  const id = label(tray.id === 'A' ? 'A / L' : 'B / RECT', 0.093, { size: 64, color: color === 'cyan' ? '#9cfff7' : '#ffc990' });
   id.position.set(0, 0.099, 0.054);
   root.add(id);
   return root;

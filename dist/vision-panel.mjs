@@ -71,7 +71,7 @@ export function createVisionPanel({ onConfigure }) {
     write('vision-center', camera ? number(1000 * camera.x) + ' / ' + number(1000 * camera.y) + ' mm' : '—');
     write('vision-angle', camera ? number(degrees(camera.yaw)) + '°' : '—');
     write('vision-color', camera ? (camera.color === 'cyan' ? 'Xanh' : 'Cam') : '—');
-    write('vision-destination', camera ? sortingTrays[camera.color].name : '—');
+    write('vision-destination', accepted ? sortingTrays[camera.color].name : '—');
     write('vision-wrist', number(degrees(state.q[3])) + '°');
     write('vision-tcp-yaw', number(degrees(state.tcp[3])) + '°');
     write('vision-place-error', state.placementError ? number(degrees(state.placementError.yaw), 2) + '°' : '—');
