@@ -2,7 +2,7 @@
 
 **Bài tập lớn Kỹ thuật Robot (EE3065)** · Mô phỏng tương tác 3D · Robot SCARA 4 bậc tự do (RRPR)
 
-[**Tải SCARA Lab để chạy bằng Python**](https://github.com/chanhhoang18062000-hash/SCARA-Lab/archive/refs/heads/main.zip)
+[**Tải SCARA Lab để chạy bằng Python**](https://github.com/chanhhoang-1806/SCARA-Lab/archive/refs/heads/main.zip)
 
 SCARA Lab mô phỏng một trạm gắp vật trên **băng tải luôn chuyển động trong chu kỳ tự động**. Robot dùng ảnh nhìn từ trên để nhận biết tâm, góc và màu của vật. Encoder cập nhật vị trí dọc băng tải. Đầu gắp tiếp cận, đồng tốc với vật, nâng lên, rồi dùng khớp cổ tay q4 để đặt vật đúng hướng vào khay theo loại.
 
@@ -22,7 +22,7 @@ Trên Windows cần **Python 3.9 trở lên** và trình duyệt hỗ trợ WebG
 
 1. Tải **Code → Download ZIP**, sau đó **giải nén toàn bộ** dự án.
 2. Trong thư mục đã giải nén, bấm đúp **`Start-SCARA.bat`**. Giữ cửa sổ lệnh mở trong khi sử dụng.
-3. Trang tự mở tại địa chỉ được in sau `SCARA Lab:`. Máy chủ thử cổng 8082 trước và tự chọn cổng khác nếu cổng đó bận hoặc bị chặn.
+3. Trang tự mở tại địa chỉ được in sau `SCARA Lab:`. Máy chủ thử cổng 8082 trước và tự chọn cổng khác nếu cổng đó bận hoặc bị chặn. Nếu trình duyệt chưa mở, sao chép đúng địa chỉ mà cửa sổ lệnh in ra.
 4. Bấm **Chạy tự động**. Mở **Nhận dạng & cổ tay q4** để xem tâm ảnh, góc vật, màu, hướng đầu gắp và số vật trong mỗi khay.
 5. Dùng **Tạm dừng** để quan sát một pha cụ thể hoặc **Đặt lại mô phỏng** trước khi đổi tốc độ băng, loại vật, tải hay bố trí trụ.
 

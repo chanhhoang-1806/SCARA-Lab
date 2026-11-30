@@ -17,7 +17,12 @@ if not defined SCARA_PYTHON for /f "delims=" %%I in ('where.exe python.exe 2^>nu
   "%%I" -c "import sys; sys.exit(sys.version_info < (3, 9))" >nul 2>&1
   if not errorlevel 1 set "SCARA_PYTHON=%%I"
 )
-if not defined SCARA_PYTHON for /f "delims=" %%I in ('powershell.exe -NoProfile -Command "Get-AppxPackage -Name 'OpenAI.CodexPrimaryRuntime*' ^| ForEach-Object { Join-Path $_.InstallLocation 'dependencies/python/python.exe' }" 2^>nul') do if exist "%%I" set "SCARA_PYTHON=%%I"
+if not defined SCARA_PYTHON for /d %%I in ("%LOCALAPPDATA%\Programs\Python\Python3*") do if not defined SCARA_PYTHON if exist "%%I\python.exe" (
+  "%%I\python.exe" -c "import sys; sys.exit(sys.version_info < (3, 9))" >nul 2>&1
+  if not errorlevel 1 set "SCARA_PYTHON=%%I\python.exe"
+)
+if not defined SCARA_PYTHON for /f "delims=" %%I in ('powershell.exe -NoProfile -Command "Get-AppxPackage -Name 'OpenAI.CodexPrimaryRuntime*' ^| ForEach-Object { Join-Path $_.InstallLocation 'dependencies/python/python.exe' }" 2^>nul') do if not defined SCARA_PYTHON if exist "%%I" set "SCARA_PYTHON=%%I"
+if not defined SCARA_PYTHON for /f "delims=" %%I in ('powershell.exe -NoProfile -Command "$node = Get-Command node.exe -ErrorAction SilentlyContinue; if ($node.Source -like '*\OpenAI.CodexPrimaryRuntime.*\dependencies\node\bin\node.exe') { $runtime = Split-Path (Split-Path (Split-Path $node.Source)); Join-Path $runtime 'python/python.exe' }" 2^>nul') do if exist "%%I" set "SCARA_PYTHON=%%I"
 if not defined SCARA_PYTHON (
   echo Can cai Python 3.9 tro len tu https://www.python.org/downloads/ de chay SCARA Lab.
   pause
