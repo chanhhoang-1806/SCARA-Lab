@@ -69,9 +69,9 @@ Giao diện hiển thị mm, độ và giây; mã tính toán dùng m, rad, kg, 
 Các tệp website nằm trong `dist/`, bao gồm thư viện Three.js và giấy phép MIT. Mã web không cần bước cài gói hoặc biên dịch.
 
 1. Tải kho bằng **Code → Download ZIP** và giải nén.
-2. Trên Windows có Python 3.9 trở lên, bấm đúp `Start-SCARA.bat`. Trình duyệt sẽ mở `http://127.0.0.1:8082/`.
+2. Trên Windows có Python 3.9 trở lên, bấm đúp `Start-SCARA.bat`. Máy chủ ưu tiên cổng 8082. Nếu cổng đó bận hoặc bị Windows chặn, máy chủ tự chọn cổng trống và mở đúng địa chỉ.
 3. Giữ cửa sổ lệnh mở khi sử dụng. Nhấn `Ctrl+C` để dừng máy chủ.
 
-Có thể chạy `python serve.py` từ terminal. Nếu cổng 8082 đang được dùng, chạy `Start-SCARA.bat 8083` hoặc `python serve.py 8083`. Địa chỉ cục bộ mở trên máy của từng người.
+Có thể chạy `python serve.py` từ terminal. Muốn chọn cổng cụ thể, chạy `Start-SCARA.bat 8083` hoặc `python serve.py 8083`. Địa chỉ cục bộ mở trên máy của từng người.
 
 Dùng `node --test` để chạy 24 kiểm thử của mô phỏng web.
