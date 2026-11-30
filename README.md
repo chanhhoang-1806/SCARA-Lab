@@ -1,6 +1,6 @@
 # SCARA Lab
 
-[Mở mô phỏng SCARA Lab trên web](https://incredible-pixie-2c19f1.netlify.app/)
+[Tải SCARA Lab để chạy bằng Python](https://github.com/chanhhoang18062000-hash/SCARA-Lab/archive/refs/heads/main.zip)
 
 SCARA Lab mô tả và mô phỏng một trạm robot gắp vật trên băng tải chuyển động, phục vụ đồ án Kỹ thuật Robot EE3065. Người xem có thể quan sát cảnh 3D, điều chỉnh tốc độ, chọn bộ điều khiển và theo dõi quá trình phát hiện, đồng tốc, gắp và thả vật.
 
@@ -42,7 +42,7 @@ Vùng từ bán kính 160,9 đến khoảng 270,3 mm phủ đủ các hướng q
 
 ## Trình tự trình diễn
 
-1. Mở đường link mô phỏng và chọn tốc độ cánh tay, vận tốc băng tải, bộ điều khiển và tải.
+1. Khởi động mô phỏng rồi chọn tốc độ cánh tay, vận tốc băng tải, bộ điều khiển và tải.
 2. Bấm **Chạy tự động**. Quan sát camera phát hiện vật, đầu gắp tiếp cận, đồng tốc, nâng và đưa vật vào khay.
 3. Bật **Vùng làm việc** để đối chiếu vị trí vật với khả năng tiếp cận của robot.
 4. Mở **Lập quỹ đạo**, thử một hoặc hai trụ cản và so sánh kết quả chọn nhánh.
@@ -68,6 +68,10 @@ Giao diện hiển thị mm, độ và giây; mã tính toán dùng m, rad, kg, 
 
 Các tệp website nằm trong `dist/`, bao gồm thư viện Three.js và giấy phép MIT. Mã web không cần bước cài gói hoặc biên dịch.
 
-Trong thư mục kho mã, chạy `node serve.mjs`, sau đó mở `http://127.0.0.1:8080`. Chạy `node --test` để kiểm tra động học, workspace, quỹ đạo, điều khiển tốc độ, nhận dạng ảnh, căn hướng và phân loại vào khay. Bộ kiểm thử gồm 24 trường hợp.
+1. Tải kho bằng **Code → Download ZIP** và giải nén.
+2. Trên Windows có Python 3.9 trở lên, bấm đúp `Start-SCARA.bat`. Trình duyệt sẽ mở `http://127.0.0.1:8082/`.
+3. Giữ cửa sổ lệnh mở khi sử dụng. Nhấn `Ctrl+C` để dừng máy chủ.
 
-Khi triển khai trên Netlify, dùng thư mục xuất bản `dist` và để trống lệnh build. Tệp `netlify.toml` cung cấp thiết lập thư mục xuất bản. Kho mã này chỉ chứa website và tài liệu của bản web.
+Có thể chạy `python serve.py` từ terminal. Nếu cổng 8082 đang được dùng, chạy `Start-SCARA.bat 8083` hoặc `python serve.py 8083`. Địa chỉ cục bộ mở trên máy của từng người.
+
+Dùng `node --test` để chạy 24 kiểm thử của mô phỏng web.
