@@ -24,9 +24,11 @@ export const geometry = Object.freeze({
   place: Object.freeze([0.19, -0.19, 0.125, 0]),
   home: Object.freeze([0.28, -0.13, 0.22, 0]),
   beltExit: 0.41,
+  beltEnd: 0.572,
 });
 
-const { H0, L1, L2, L4, lower, upper, objectStart, place, home, beltExit } = geometry;
+const { H0, L1, L2, L4, lower, upper, objectStart, place, home, beltExit, beltEnd } = geometry;
+const NO_PICK_PLANNING = { selected: null, candidates: [] };
 const VELOCITY_LIMIT = [2.5, 3, 0.4, 3.5];
 const ACCELERATION_LIMIT = [12, 15, 4, 18];
 const TRACK_TIME = 0.30;
@@ -442,6 +444,13 @@ export function createSimulation(initial = {}) {
       placePose: detection?.tray ? [...sortingTrays[detection.color].pose] : [...place] };
   }
 
+  function planWorkpiece(speed, armSpeed, start, settings, defective = false) {
+    if (defective || (settings.visionEnabled && !settings.detection?.tray)) {
+      return { bypass: true, plan: null, planning: NO_PICK_PLANNING };
+    }
+    return planIntercept(speed, armSpeed, start, settings);
+  }
+
   function moveHeldObject() {
     if (!state.visionEnabled || !graspOffset) {
       Object.assign(state.object, poseObject(state.tcp, 'held'));
@@ -472,7 +481,7 @@ export function createSimulation(initial = {}) {
     state.velocityError = ref.phase === 2 ? beltVelocityError(state.q, state.dq, state.beltSpeed) : null;
   }
 
-  function loadPlan(result, preserveMotion = false, preserveReport = false) {
+  function loadPlan(result, preserveMotion = false, preserveReport = false, alreadyRejected = false) {
     plan = result.plan;
     if (!preserveReport || state.planning?.selected !== result.planning.selected) state.planning = result.planning;
     state.comparisonMove = plan?.comparisonMove ?? null;
@@ -496,20 +505,17 @@ export function createSimulation(initial = {}) {
       encoderPositionError: null, captureError: null,
     });
     updateTelemetry(ref);
-    if (state.camera?.accepted) log('vision', 'Ảnh đã nhận dạng ' + (state.detection.shape === 'l' ? 'vật chữ L' : 'vật chữ nhật')
+    if (result.bypass) {
+      bypassObject(alreadyRejected);
+    } else if (state.camera?.accepted) log('vision', 'Ảnh đã nhận dạng ' + (state.detection.shape === 'l' ? 'vật chữ L' : 'vật chữ nhật')
       + ' · ' + (state.detection.color === 'cyan' ? 'xanh' : 'cam') + ' · góc '
       + (state.detection.yaw * 180 / Math.PI).toFixed(1) + '°. Đích: ' + sortingTrays[state.detection.color].name + '.', 'success');
-    if (state.visionEnabled && (rejectPending || !state.camera?.accepted)) {
-      rejectPending = false;
-      if (state.camera) state.camera.accepted = false;
-      rejectObject('Sản phẩm lỗi hoặc không khớp hình dạng và màu của khay nhận.');
-    }
   }
 
   function reset() {
     const armSpeed = state.pendingArmSpeed ?? state.armSpeed;
     Object.assign(state, prepareWorkpiece(1));
-    const next = planIntercept(state.beltSpeed, armSpeed, null, state);
+    const next = planWorkpiece(state.beltSpeed, armSpeed, null, state);
     beltTravel = 0;
     vacuumPending = false;
     rejectPending = false;
@@ -517,8 +523,8 @@ export function createSimulation(initial = {}) {
       encoder: 0, beltTravel: 0, armSpeed, pendingArmSpeed: null, fault: null, events: [],
       bins: { cyan: 0, orange: 0 }, placedItems: [] });
     loadPlan(next);
-    log('ready', next.plan ? 'Mô hình SCARA sẵn sàng vận hành.' : 'Hai nhánh đã kiểm tra đều thiếu quỹ đạo phù hợp.',
-      next.plan ? 'info' : 'warn');
+    log('ready', next.plan || next.bypass ? 'Mô hình SCARA sẵn sàng vận hành.'
+      : 'Hai nhánh đã kiểm tra đều thiếu quỹ đạo phù hợp.', next.plan || next.bypass ? 'info' : 'warn');
     return true;
   }
 
@@ -526,19 +532,19 @@ export function createSimulation(initial = {}) {
     const remaining = pendingTime;
     Object.assign(state, prepareWorkpiece(state.cycle + 1));
     const requestedArmSpeed = state.pendingArmSpeed;
-    let next;
-    if (requestedArmSpeed !== null) {
-      next = planIntercept(state.beltSpeed, requestedArmSpeed, state.q, state);
+    let next = planWorkpiece(state.beltSpeed, requestedArmSpeed ?? state.armSpeed, state.q, state, rejectPending);
+    rejectPending = false;
+    if (requestedArmSpeed !== null && !next.bypass) {
       if (next.plan) {
         state.armSpeed = requestedArmSpeed;
         log('recipe', 'Đã áp dụng tốc độ cánh tay cho chu kỳ mới.');
       } else {
         log('recipe', 'Tốc độ cánh tay đã chọn chưa có quỹ đạo phù hợp từ tư thế hiện tại.', 'warn');
+        next = planIntercept(state.beltSpeed, state.armSpeed, state.q, state);
       }
       state.pendingArmSpeed = null;
     }
-    if (!next?.plan) next = planIntercept(state.beltSpeed, state.armSpeed, state.q, state);
-    if (!next.plan) {
+    if (!next.plan && !next.bypass) {
       state.running = false;
       loadPlan(next, true);
       log('guard', 'Không có quỹ đạo chu kỳ tiếp theo từ tư thế hiện tại.', 'warn');
@@ -554,7 +560,7 @@ export function createSimulation(initial = {}) {
 
   function start() {
     if (state.running || state.fault) return false;
-    if (state.jogging) {
+    if (state.jogging && state.phase !== 'bypass') {
       const next = planIntercept(state.beltSpeed, state.armSpeed, state.q, state);
       if (!next.plan) {
         state.planning = next.planning;
@@ -564,9 +570,10 @@ export function createSimulation(initial = {}) {
       }
       loadPlan(next);
     }
-    if (!plan || (state.time >= state.duration - EPS && !nextCycle())) return false;
+    if ((!plan && state.phase !== 'bypass') || (state.time >= state.duration - EPS && !nextCycle())) return false;
+    state.jogging = false;
     state.running = true;
-    if (state.phaseIndex < 0) {
+    if (state.phase === 'ready') {
       state.phase = PHASES[0];
       state.phaseIndex = 0;
     }
@@ -598,6 +605,28 @@ export function createSimulation(initial = {}) {
     log('reject', message, 'warn');
   }
 
+  function bypassObject(alreadyRejected = false) {
+    if (!state.visionEnabled && !state.camera) {
+      const { x, y, z, yaw } = state.object;
+      state.camera = { x, y, z, yaw, time: state.time, encoder: state.encoder };
+    }
+    if (state.camera) state.camera.accepted = false;
+    if (alreadyRejected) state.object.status = 'rejected';
+    else rejectObject('Phát hiện sản phẩm lỗi. Robot bỏ qua và băng tải đưa vật tới đầu ra.');
+
+    // Cancel the pick and hold the robot at its current simulated pose.
+    plan = null;
+    integral = [...ZERO];
+    const duration = (beltEnd - state.workpiece.x) / state.beltSpeed;
+    Object.assign(state, {
+      phase: 'bypass', phaseIndex: -1, duration, phaseTimes: [0, duration],
+      target: null, queueLength: 0, touchTime: null, captureTime: null, releaseTime: null,
+      planning: NO_PICK_PLANNING, comparisonMove: null, elbow: null, encoderPositionError: null,
+      dq: [...ZERO], ddq: [...ZERO], effort: generalizedEffort(state.q, ZERO, ZERO),
+    });
+    updateTelemetry(resting(state.q));
+  }
+
   function updateObject() {
     const object = state.object;
     if (state.vacuumOn) {
@@ -609,18 +638,17 @@ export function createSimulation(initial = {}) {
     const source = state.visionEnabled
       ? [state.workpiece.x, state.workpiece.y, state.workpiece.z, state.workpiece.yaw] : objectStart;
     const [x, y, z, yaw] = conveyorPose(state.beltSpeed, state.time, source);
+    if (state.phase === 'bypass') {
+      Object.assign(object, { x, visible: state.time < state.duration - EPS });
+      return;
+    }
     Object.assign(object, { x, y, z, yaw, visible: x <= beltExit + EPS });
     state.target = [x, y, z, yaw];
     if (!state.visionEnabled && !state.camera && x >= CAMERA_X - EPS) {
-      state.camera = { x, y, z, yaw, time: state.time, encoder: state.encoder, accepted: !rejectPending };
-      if (rejectPending) {
-        rejectPending = false;
-        rejectObject('Phát hiện sản phẩm lỗi. Vật bị loại khỏi hàng đợi gắp.');
-      } else {
-        state.queueLength = 1;
-        object.status = 'tracked';
-        log('camera', 'Camera chốt tọa độ phôi OK và đưa vào hàng đợi.', 'success');
-      }
+      state.camera = { x, y, z, yaw, time: state.time, encoder: state.encoder, accepted: true };
+      state.queueLength = 1;
+      object.status = 'tracked';
+      log('camera', 'Camera chốt tọa độ phôi OK và đưa vào hàng đợi.', 'success');
     }
     if (state.camera?.accepted && object.status === 'tracked') {
       const encoderDelta = state.encoder - state.camera.encoder;
@@ -691,22 +719,24 @@ export function createSimulation(initial = {}) {
     if (!state.running || !Number.isFinite(dt) || dt <= 0) return state;
     pendingTime += Math.min(dt, 0.25);
     while (state.running && pendingTime >= MAX_STEP - EPS) {
-      if (state.time >= plan.duration - EPS && !nextCycle()) break;
-      const nextEdge = plan.edges.find((time) => time > state.time + EPS) ?? plan.duration;
+      if (state.time >= state.duration - EPS && !nextCycle()) break;
+      const nextEdge = plan?.edges.find((time) => time > state.time + EPS) ?? state.duration;
       const scanTime = !state.visionEnabled && !state.camera ? (CAMERA_X - objectStart[0]) / state.beltSpeed : Infinity;
       const untilScan = scanTime > state.time + EPS ? scanTime - state.time : Infinity;
       const h = Math.min(MAX_STEP, nextEdge - state.time, untilScan);
-      const ref = samplePlan(plan, state.time);
-      const previous = state.q;
-      integrate(state, ref, h, integral);
-      if (state.obstacles.length && obstacleClearance(state.q, state.obstacles, geometry, state.vacuumOn).distance <= 0) {
-        state.q = previous;
-        state.dq = [...ZERO];
-        state.ddq = [...ZERO];
-        state.effort = [...ZERO];
-        updateTelemetry(ref);
-        trip('collision');
-        break;
+      if (plan) {
+        const ref = samplePlan(plan, state.time);
+        const previous = state.q;
+        integrate(state, ref, h, integral);
+        if (state.obstacles.length && obstacleClearance(state.q, state.obstacles, geometry, state.vacuumOn).distance <= 0) {
+          state.q = previous;
+          state.dq = [...ZERO];
+          state.ddq = [...ZERO];
+          state.effort = [...ZERO];
+          updateTelemetry(ref);
+          trip('collision');
+          break;
+        }
       }
       state.time += h;
       state.elapsed += h;
@@ -714,10 +744,13 @@ export function createSimulation(initial = {}) {
       state.beltTravel = beltTravel;
       state.encoder = Math.round(beltTravel / ENCODER_PITCH);
       pendingTime -= h;
-      const nextRef = samplePlan(plan, state.time);
-      updateTelemetry(nextRef);
+      const nextRef = plan ? samplePlan(plan, state.time) : null;
+      if (nextRef) updateTelemetry(nextRef);
       updateObject();
-      updateEvents(nextRef);
+      if (nextRef) updateEvents(nextRef);
+      else if (!state.object.visible) {
+        log('bypassExit', 'Sản phẩm lỗi đã đi hết băng tải.');
+      }
     }
     return state;
   }
@@ -729,8 +762,11 @@ export function createSimulation(initial = {}) {
       return true;
     }
     if (state.pendingArmSpeed !== null && Math.abs(armSpeed - state.pendingArmSpeed) <= EPS) return true;
-    const end = inverseKinematics(home, state.q, state.elbow);
-    if (!end || !planIntercept(state.beltSpeed, armSpeed, end, state).plan) return false;
+    const end = state.phase === 'bypass' ? state.q : inverseKinematics(home, state.q, state.elbow);
+    if (!end) return false;
+    const specimen = prepareWorkpiece(state.cycle + 1);
+    const preview = planWorkpiece(state.beltSpeed, armSpeed, end, { ...state, ...specimen });
+    if (!preview.plan && !preview.bypass) return false;
     state.pendingArmSpeed = armSpeed;
     log('recipe', 'Tốc độ cánh tay đã chọn sẽ áp dụng từ chu kỳ kế tiếp.');
     return true;
@@ -774,8 +810,9 @@ export function createSimulation(initial = {}) {
         return false;
       }
       const specimen = prepareWorkpiece(state.cycle, { visionEnabled, visionSeed, visionShape });
-      const next = planIntercept(speed, armSpeed, keepPose ? state.q : null,
-        { ...specimen, obstacles, objective, profile, payload });
+      const alreadyRejected = state.phase === 'bypass';
+      const next = planWorkpiece(speed, armSpeed, keepPose ? state.q : null,
+        { ...specimen, visionEnabled, obstacles, objective, profile, payload }, alreadyRejected);
       Object.assign(state, specimen, { visionEnabled, visionSeed, visionShape });
       state.beltSpeed = speed;
       state.armSpeed = armSpeed;
@@ -783,8 +820,8 @@ export function createSimulation(initial = {}) {
       state.obstacles = obstacles;
       state.objective = objective;
       state.profile = profile;
-      loadPlan(next, keepPose);
-      log('recipe', next.plan ? 'Đã lập lại quỹ đạo theo thiết lập đã chọn.'
+      loadPlan(next, keepPose, false, alreadyRejected);
+      if (!next.bypass) log('recipe', next.plan ? 'Đã lập lại quỹ đạo theo thiết lập đã chọn.'
         : 'Chưa có nhánh khả thi cho thiết lập đã chọn.', next.plan ? 'info' : 'warn');
     }
     if (mode !== state.mode) integral = [...ZERO];
@@ -798,9 +835,8 @@ export function createSimulation(initial = {}) {
     const names = { 'e-stop': 'estop', emergency: 'estop', camera: 'reject', ng: 'reject' };
     const kind = names[request] ?? request;
     if (kind === 'reject') {
-      if (state.camera?.accepted && !captured && state.object.status === 'tracked') {
-        state.camera.accepted = false;
-        rejectObject('Camera đánh dấu sản phẩm lỗi và loại khỏi hàng đợi.');
+      if (!captured && ['incoming', 'tracked'].includes(state.object.status)) {
+        bypassObject();
       } else {
         rejectPending = true;
         log('rejectPending', 'Camera sẽ đánh dấu sản phẩm lỗi ở lượt kiểm tra tiếp theo.', 'warn');
@@ -871,7 +907,7 @@ export function createSimulation(initial = {}) {
     state.effort = [...ZERO];
     state.jogging = true;
     updateTelemetry(resting(state.q));
-    if (state.planning.selected === null) {
+    if (state.planning.selected === null && state.phase !== 'bypass') {
       const preview = planIntercept(state.beltSpeed, state.armSpeed, state.q, state);
       state.planning = preview.planning;
       state.comparisonMove = preview.plan?.comparisonMove ?? null;

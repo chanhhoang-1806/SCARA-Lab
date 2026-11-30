@@ -180,18 +180,42 @@ test('emergency stop freezes the encoder and robot until reset and restart', () 
   assert.equal(state.placed, 1);
 });
 
-test('vision rejection removes the target and vacuum failure cannot count as an accepted placement', () => {
+test('rejecting a detected product cancels the approach and lets the belt carry it out', () => {
   const rejected = createSimulation();
-  assert.ok(rejected.inject('reject'));
   assert.ok(rejected.start());
-  advance(rejected, 0.4);
-  assert.equal(rejected.state.camera.accepted, false);
-  assert.equal(rejected.state.queueLength, 0);
-  advance(rejected, 4);
-  assert.equal(rejected.state.rejected, 1);
-  assert.equal(rejected.state.picked, 0);
-  assert.equal(rejected.state.placed, 0);
+  advance(rejected, 0.85);
+  const { state } = rejected;
+  assert.equal(state.phase, 'approach');
+  assert.ok(state.camera.accepted);
+  const pose = [...state.q];
+  const startX = state.object.x;
+  const encoder = state.encoder;
+  assert.ok(rejected.inject('reject'));
+  assert.equal(state.camera.accepted, false);
+  assert.equal(state.phase, 'bypass');
+  assert.equal(state.queueLength, 0);
+  assert.equal(state.target, null);
+  const steps = Math.floor((state.duration - state.time) / .002);
+  for (let i = 0; i < steps; i += 1) {
+    rejected.tick(.002);
+    assert.deepEqual(state.q, pose);
+    assert.equal(state.vacuumOn, false);
+  }
+  assert.ok(state.encoder > encoder);
+  assert.ok(state.object.x > startX);
+  if (state.object.visible) rejected.tick(.002);
+  assert.equal(state.object.visible, false);
+  close(state.object.x, geometry.beltEnd);
+  assert.equal(state.rejected, 1);
+  assert.equal(state.picked, 0);
+  assert.equal(state.placed, 0);
+  assert.equal(state.events.filter(({ kind }) => kind === 'bypassExit').length, 1);
+  advance(rejected, 6);
+  assert.ok(state.cycle >= 2);
+  assert.equal(state.placed, 1);
+});
 
+test('vacuum failure cannot count as an accepted placement', () => {
   const vacuum = createSimulation();
   assert.ok(vacuum.start());
   assert.ok(vacuum.inject('vacuum'));

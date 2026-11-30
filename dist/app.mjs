@@ -33,6 +33,7 @@ const formats = [0, 1, 2, 3].map((digits) => new Intl.NumberFormat('vi-VN', {
 const format = (value, digits = 0) => formats[digits].format(value);
 const phaseNames = {
   ready: ['Chờ lệnh', -1],
+  bypass: ['Cho sản phẩm lỗi đi qua', -1],
   transit: ['Di chuyển tới băng', 0],
   approach: ['Hạ đầu gắp', 0],
   tracking: ['Đồng tốc với vật', 1],
@@ -96,7 +97,8 @@ function renderEvents() {
 
 function renderUI() {
   const alarm = Boolean(state.fault);
-  const blockedPlan = !state.running && state.planning?.selected === null;
+  const bypassing = state.phase === 'bypass';
+  const blockedPlan = !state.running && !bypassing && state.planning?.selected === null;
   const ready = !state.running && state.time < 1e-7 && !alarm;
   const inspect = !state.running && !alarm && !state.vacuumOn;
   const status = alarm ? 'Đang liên động' : state.running ? 'Đang chạy'
@@ -119,7 +121,7 @@ function renderUI() {
     button.disabled = alarm || blockedPlan;
   }
   write($('control-description'), notice || (state.running
-    ? 'Chu kỳ tự động đang chạy.'
+    ? (bypassing ? 'Robot giữ vị trí. Băng tải đưa sản phẩm lỗi tới đầu ra.' : 'Chu kỳ tự động đang chạy.')
     : alarm ? 'Khôi phục liên động để chạy tiếp.'
       : blockedPlan ? 'Mở Lập quỹ đạo để xem nhánh bị loại.' : 'Khởi động chu kỳ gắp tự động.'));
   speed.disabled = !ready;

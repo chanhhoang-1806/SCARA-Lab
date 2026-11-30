@@ -1,6 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 import { createWorkspaceOverlay } from './workspace-overlay.mjs';
 import { partOutline, sortingTrays } from './vision.mjs';
+import { geometry } from './simulation.mjs';
 
 const TAU = Math.PI * 2;
 const INITIAL_Q = [-1.139, 1.643, 0.030, 0.504];
@@ -248,7 +249,7 @@ function makeBelt(scene, m) {
   const { structure, steel, blueSteel, black, gunmetal, yellow, rubber } = m;
   const belt = group(scene, 0, 0, -0.150);
   const minX = 0.052;
-  const maxX = 0.572;
+  const maxX = geometry.beltEnd;
   const center = (minX + maxX) / 2;
   const length = maxX - minX;
   plate(belt, structure, length + 0.028, 0.019, 0.156, 0.012, center, 0.075, 0);

@@ -85,15 +85,28 @@ test('vision mode respects rate limits across arm speed, belt speed and interpol
 
 test('defective products cannot increment either sorting tray and vision controls cannot change a running cycle', () => {
   const sim = createSimulation({ visionEnabled: true });
+  const { state } = sim;
+  const pose = [...state.q];
   assert.ok(sim.inject('reject'));
-  assert.equal(sim.state.camera.accepted, false);
+  assert.equal(state.camera.accepted, false);
+  assert.ok(sim.configure({ speed: .05 }));
+  assert.equal(state.rejected, 1);
   assert.ok(sim.start());
   assert.equal(sim.configure({ visionShape: 'l' }), false);
-  const duration = sim.state.duration;
-  for (let t = 0; t < duration - .1; t += .01) sim.tick(.01);
-  assert.equal(sim.state.placed, 0);
-  assert.deepEqual(sim.state.bins, { cyan: 0, orange: 0 });
-  assert.equal(sim.state.rejected, 1);
+  while (state.time < state.duration - .02 && state.cycle === 1) {
+    sim.tick(.01);
+    assert.deepEqual(state.q, pose);
+    assert.equal(state.vacuumOn, false);
+  }
+  assert.ok(state.object.x > 0.55);
+  assert.equal(state.object.visible, true);
+  assert.equal(state.placed, 0);
+  assert.deepEqual(state.bins, { cyan: 0, orange: 0 });
+  assert.equal(state.rejected, 1);
+  for (let i = 0; i < 600 && state.placed === 0; i += 1) sim.tick(.01);
+  assert.equal(state.cycle, 2);
+  assert.equal(state.placed, 1);
+  assert.ok(state.events.some(({ kind }) => kind === 'bypassExit'));
   assert.ok(sim.pause());
   assert.ok(sim.reset());
   assert.ok(sim.configure({ visionShape: 'l', visionSeed: 200 }));

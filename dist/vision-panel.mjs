@@ -78,7 +78,7 @@ export function createVisionPanel({ onConfigure }) {
     write('vision-bin-a', String(state.bins.cyan)); write('vision-bin-b', String(state.bins.orange));
     write('vision-frame-caption', enabled ? 'Ảnh đầu chu kỳ ' + state.cycle + ' · góc vàng là hướng vật nhận dạng' : 'Ảnh camera giả lập');
     write('vision-motion', !enabled ? 'Bật nhận dạng ở trạng thái sẵn sàng.'
-      : !accepted ? 'Vật lỗi được loại khỏi hàng đợi gắp.'
+      : !accepted ? 'Robot bỏ qua vật lỗi để băng tải đưa vật tới đầu ra.'
         : state.vacuumOn ? 'q4 đang căn hướng vật về 0° trước khi hạ vào khay.'
           : state.object.status === 'placed' ? 'Đã kiểm tra vị trí và góc đặt trong khay.'
             : 'Tâm và góc từ ảnh được dùng để lập quỹ đạo gắp.');

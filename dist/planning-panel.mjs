@@ -179,11 +179,14 @@ export function createPlanningPanel({ onConfigure, onPreview }) {
     }
     const report = state.planning;
     const selected = report?.selected;
-    write($('planning-quick-summary'), selected != null ? branchName(selected) : 'Chưa có quỹ đạo hợp lệ');
-    const selectedLabel = selected == null ? 'Cả hai nhánh không khả thi. Đổi bố trí trụ hoặc thông số để chạy.'
+    const bypassing = state.phase === 'bypass';
+    write($('planning-quick-summary'), bypassing ? 'Bỏ qua sản phẩm lỗi'
+      : selected != null ? branchName(selected) : 'Chưa có quỹ đạo hợp lệ');
+    const selectedLabel = bypassing ? 'Sản phẩm lỗi đi hết băng tải. Robot giữ vị trí.'
+      : selected == null ? 'Cả hai nhánh không khả thi. Đổi bố trí trụ hoặc thông số để chạy.'
       : 'Chọn ' + branchName(selected) + ' · '
         + (state.objective === 'energy' ? 'Công cơ học nhỏ nhất trong các nhánh hợp lệ.' : 'Tổng góc quay nhỏ nhất trong các nhánh hợp lệ.');
-    status.classList.toggle('warning', selected == null);
+    status.classList.toggle('warning', selected == null && !bypassing);
     write(status, selectedLabel + (editable ? '' : ' Đặt lại mô phỏng để đổi cấu hình.'));
 
     if (state.obstacles !== lastObstacles) {

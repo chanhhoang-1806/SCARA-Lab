@@ -36,7 +36,7 @@ Có thể chạy từ terminal bằng `python serve.py`. Để yêu cầu một 
 | Kiểm tra vùng làm việc | Bật **Vùng làm việc** hoặc chọn góc nhìn **Từ trên** | Thấy lỗ quanh đế, biên xa và phần vùng khuyết phía sau. |
 | Chọn nhánh và tránh trụ | Bật **Lập quỹ đạo**, thử lần lượt một trụ, hai trụ và cấu hình chặn hai nhánh | Bảng báo nhánh khả thi, khoảng hở, chỉ số kỳ dị và lý do bị loại. |
 | So sánh điều khiển | Chạy hai lượt với cùng loại vật, tốc độ và tải. Lần lượt chọn **PID + bù trọng lực** và **CTC** | So sánh đồ thị **Bám vật** và sai số tại pha đồng tốc. |
-| Thử xử lý sự cố | Chọn **Sản phẩm lỗi**, **Mất tín hiệu kẹp** hoặc **Dừng khẩn** | Vật lỗi không tăng bộ đếm khay. Khi dừng khẩn, robot và encoder ngừng tiến. |
+| Thử xử lý sự cố | Chọn **Sản phẩm lỗi**, **Mất tín hiệu kẹp** hoặc **Dừng khẩn** | Robot giữ vị trí, vật lỗi màu đỏ đi hết băng tải. Khi dừng khẩn, robot và encoder ngừng tiến. |
 
 ## 3. Mô hình SCARA, DH và vùng làm việc
 
@@ -116,7 +116,7 @@ flowchart LR
     A["Ảnh nhìn từ trên"] --> B["Tâm, góc, hình dạng, màu"]
     B --> C{"Đúng loại sản phẩm?"}
     C -->|"Có"| D["Encoder cập nhật X"]
-    C -->|"Không"| E["Loại khỏi hàng đợi"]
+    C -->|"Không"| E["Robot giữ vị trí, vật đi hết băng tải"]
     D --> F["Chọn nhánh IK và đón vật"]
     F --> G["Đồng tốc 0,30 s rồi nâng"]
     G --> H["Căn hướng bằng q4"]
@@ -133,7 +133,9 @@ flowchart LR
 | **A** | Chữ L màu xanh | (190, −190, 125) mm |
 | **B** | Chữ nhật màu cam | (320, −190, 125) mm |
 
-Hình dạng và màu phải khớp cùng một khay. Cảnh 3D đánh dấu đường viền riêng trên mỗi khay và hiển thị vật vừa đặt gần nhất của khay đó.
+Hình dạng và màu phải khớp cùng một khay. Khi camera phát hiện sản phẩm lỗi, hệ thống loại vật khỏi hàng đợi, hủy lượt gắp và giữ robot ở tư thế hiện tại. Vật chuyển sang màu đỏ trong cảnh 3D và đi hết băng tải. Sau đó hệ thống tự cấp sản phẩm mới. Bộ đếm của hai khay giữ nguyên trong lượt bỏ qua.
+
+Cảnh 3D đánh dấu đường viền riêng trên mỗi khay và hiển thị vật vừa đặt gần nhất của khay đó.
 
 Băng tải mặc định chạy **0,09 m/s**, điều chỉnh từ **0,05 đến 0,14 m/s** ở trạng thái sẵn sàng. Tốc độ cánh tay **80–125%** điều chỉnh lập quỹ đạo của robot. Nếu đổi khi đang chạy, giá trị mới áp dụng từ lượt kế tiếp. Vận tốc băng và thời gian bám 0,30 s vẫn theo thông số riêng. Trong chế độ **gắp cơ bản**, cấu hình danh định có các mốc chạm **1,20 s**, xác nhận gắp **1,50 s** và nhả **4,11 s**. Khi bật nhận dạng, các mốc thay đổi theo vị trí, hướng và khay đích.
 
@@ -171,7 +173,7 @@ Với cấu hình đã thử, CTC cho RMS thấp hơn ở ca danh định. Khi x
 
 - `node --test` chạy **24 kiểm thử** về FK/IK, Jacobian, workspace, đồng tốc, giới hạn chuyển động, tránh trụ, so sánh S-curve, nhận dạng ảnh và phân loại.
 - Chạy bài thử với cấu hình mặc định của giao diện, **CTC, tải 1,5 kg, tay 100%, băng 0,09 m/s**, và hạt giống vật mặc định **3**. Trong **24 lượt đặt đầu tiên**, khay A nhận **9 vật chữ L xanh**, khay B nhận **15 vật chữ nhật cam**. Mô phỏng không ghi nhận vật bị loại hay sự cố. Sai số đặt lớn nhất khoảng **2,56 mm** về vị trí và **0,67°** về hướng.
-- Khi trình diễn, có thể chọn riêng từng loại vật để kiểm tra chỉ bộ đếm khay tương ứng tăng. Dùng **Sản phẩm lỗi** để kiểm tra vật bị loại khỏi hàng đợi.
+- Khi trình diễn, có thể chọn riêng từng loại vật để kiểm tra bộ đếm khay tương ứng. Chọn **Sản phẩm lỗi** và bấm **Thử lỗi** trước khi gắp để quan sát robot giữ vị trí trong lúc vật đi hết băng tải.
 
 | Tệp | Vai trò |
 |---|---|
