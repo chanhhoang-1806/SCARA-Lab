@@ -15,10 +15,10 @@ class WebHandler(SimpleHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser(description="Chạy mô phỏng SCARA Lab trên máy.")
-    parser.add_argument("port", type=int, nargs="?", default=8082)
+    parser.add_argument("port", type=int, nargs="?", help="Mặc định thử 8082, rồi chọn một cổng trống nếu cần.")
     parser.add_argument("--open", action="store_true", help="Mở trình duyệt sau khi máy chủ sẵn sàng.")
     args = parser.parse_args()
-    if not 1024 <= args.port <= 65535:
+    if args.port is not None and not 1024 <= args.port <= 65535:
         parser.error("Cổng phải nằm trong khoảng 1024–65535.")
 
     dist = Path(__file__).resolve().parent / "dist"
@@ -27,13 +27,20 @@ def main():
 
     host = "127.0.0.1"
     handler = partial(WebHandler, directory=str(dist))
+    port = 8082 if args.port is None else args.port
     try:
-        server = ThreadingHTTPServer((host, args.port), handler)
+        server = ThreadingHTTPServer((host, port), handler)
     except OSError as error:
-        parser.exit(1, f"Không thể mở cổng {args.port}: {error}\nCó thể thử một cổng khác, ví dụ 8083.\n")
+        if args.port is not None:
+            parser.exit(1, f"Không thể mở cổng {port}: {error}\nBỏ số cổng để SCARA Lab tự chọn.\n")
+        print(f"Không thể dùng cổng {port}. Đang chọn cổng trống.", flush=True)
+        try:
+            server = ThreadingHTTPServer((host, 0), handler)
+        except OSError as fallback_error:
+            parser.exit(1, f"Windows không cho máy chủ mở cổng cục bộ: {fallback_error}\n")
 
     with server:
-        url = f"http://{host}:{args.port}/"
+        url = f"http://{host}:{server.server_address[1]}/"
         print(f"SCARA Lab: {url}", flush=True)
         if args.open:
             webbrowser.open(url)
