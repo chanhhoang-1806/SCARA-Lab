@@ -70,7 +70,23 @@ z &= H_0-q_3-L_4,\qquad \psi = q_1+q_2-q_4 \pmod{2\pi}.
 \end{aligned}
 $$
 
-Dấu trừ của $q_4$ đến từ phép xoay $\pi$ quanh X ở hàng DH thứ hai. Với một TCP mục tiêu, mã tính $c_2=(x^2+y^2-L_1^2-L_2^2)/(2L_1L_2)$. Hai nghiệm khuỷu là $q_2=\operatorname{atan2}(\pm\sqrt{1-c_2^2},c_2)$ khi $|c_2|\le1$. Sau đó lấy $q_1=\operatorname{atan2}(y,x)-\operatorname{atan2}(L_2\sin q_2,L_1+L_2c_2)$, $q_3=H_0-L_4-z$ và $q_4=q_1+q_2-\psi$. Các nghiệm còn phải qua giới hạn từng khớp. Theo quy ước nhìn từ trên của mô phỏng, $q_2<0$ là **Elbow-up**, $q_2>0$ là **Elbow-down**.
+Dấu trừ của $q_4$ đến từ phép xoay $\pi$ quanh X ở hàng DH thứ hai. Với TCP mục tiêu $(x,y,z,\psi)$, trước hết tính
+
+$
+c_2=\frac{x^2+y^2-L_1^2-L_2^2}{2L_1L_2}.
+$
+
+Khi $|c_2|\le1$, hai dấu của căn cho hai nghiệm khuỷu. Hàm `atan2(y, x)` trả về góc theo đúng góc phần tư.
+
+$
+q_2=\mathrm{atan2}\bigl(\pm\sqrt{1-c_2^2},\,c_2\bigr)
+$
+
+$
+q_1=\mathrm{atan2}(y,x)-\mathrm{atan2}\bigl(L_2\sin q_2,\,L_1+L_2c_2\bigr)
+$
+
+Sau đó tính $q_3=H_0-L_4-z$ và $q_4=q_1+q_2-\psi$. Các nghiệm còn phải qua giới hạn từng khớp. Theo quy ước nhìn từ trên của mô phỏng, $q_2<0$ là **Elbow-up**, $q_2>0$ là **Elbow-down**.
 
 Ví dụ $q=(30^\circ,-60^\circ,80\,\mathrm{mm},45^\circ)$ cho TCP $(389{,}711,\ 25{,}000,\ 170{,}000)\,\mathrm{mm}$ và yaw $-75^\circ$. Nghiệm khuỷu còn lại có $q_1\approx-22{,}659^\circ$, $q_2=60^\circ$, $q_3=80\,\mathrm{mm}$ và $q_4\approx112{,}341^\circ$, cho cùng TCP và yaw.
 
