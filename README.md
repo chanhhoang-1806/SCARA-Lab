@@ -1,77 +1,177 @@
-# SCARA Lab
+# SCARA Lab — Robot gắp và phân loại vật trên băng tải
 
-[Tải SCARA Lab để chạy bằng Python](https://github.com/chanhhoang18062000-hash/SCARA-Lab/archive/refs/heads/main.zip)
+**Bài tập lớn Kỹ thuật Robot (EE3065)** · Mô phỏng tương tác 3D · Robot SCARA 4 bậc tự do (RRPR)
 
-SCARA Lab mô tả và mô phỏng một trạm robot gắp vật trên băng tải chuyển động, phục vụ đồ án Kỹ thuật Robot EE3065. Người xem có thể quan sát cảnh 3D, điều chỉnh tốc độ, chọn bộ điều khiển và theo dõi quá trình phát hiện, đồng tốc, gắp và thả vật.
+[**Tải SCARA Lab để chạy bằng Python**](https://github.com/chanhhoang18062000-hash/SCARA-Lab/archive/refs/heads/main.zip)
 
-## Cánh tay robot
+SCARA Lab mô phỏng một trạm gắp vật trên **băng tải luôn chuyển động trong chu kỳ tự động**. Robot dùng ảnh nhìn từ trên để nhận biết tâm, góc và màu của vật. Encoder cập nhật vị trí dọc băng tải. Đầu gắp tiếp cận, đồng tốc với vật, nâng lên, rồi dùng khớp cổ tay q4 để đặt vật đúng hướng vào khay theo loại.
 
-Robot SCARA có 4 bậc tự do, cấu hình RRPR: khớp vai quay J1, khớp khuỷu quay J2, khớp trượt đứng J3 và khớp cổ tay quay J4. Các phép tính dùng Denavit–Hartenberg chuẩn.
+## 1. Mục tiêu bài tập lớn
 
-| Thông số | Giá trị |
-|---|---:|
-| Chiều cao vai H0 | 300 mm |
-| Chiều dài tay L1 | 250 mm |
-| Chiều dài tay L2 | 200 mm |
-| Hành trình trượt q3 | 0–150 mm |
-| Chiều dài đầu gắp L4 | 50 mm |
-| Giới hạn q1 | −135° đến 135° |
-| Giới hạn q2 | −140° đến 140° |
-| Giới hạn q4 | −180° đến 180° |
+- Tính vị trí, hướng và vận tốc đầu gắp từ bốn biến khớp của SCARA. Dùng động học ngược giải tích để kiểm tra hai nhánh khuỷu trước khi chạy.
+- Mô tả vùng làm việc theo giới hạn khớp và nhận biết cấu hình kỳ dị bằng Jacobian.
+- Lập quỹ đạo đón vật chuyển động, thỏa giới hạn vị trí, vận tốc, gia tốc và khoảng hở với trụ cản.
+- Quan sát ảnh giả lập, vai trò của q4, tác động của tải và các tín hiệu PID/CTC trên cùng một mô hình.
+- Kiểm chứng từng khâu bằng mã kiểm thử, đồ thị theo thời gian và dữ liệu CSV.
 
-## Không gian làm việc
+Kho mã chứa bản mô phỏng web và hướng dẫn chạy cục bộ. Phần **Thông số & kết quả** trên web trình bày cả kết quả đối chiếu từ giai đoạn Simscape Multibody của bài tập lớn.
 
-Khoảng cách ngang từ trục đế tới TCP nằm trong khoảng 160,9–450 mm khi xét giới hạn khớp. Cao độ TCP so với gốc đế là 100–250 mm, theo quan hệ `z = H0 − q3 − L4`.
+## 2. Cách chạy và trình diễn
 
-Vùng từ bán kính 160,9 đến khoảng 270,3 mm phủ đủ các hướng quanh đế. Ở bán kính lớn hơn, vùng phía sau bị thu hẹp do giới hạn quay của vai. Biên ngoài 450 mm ứng với tay duỗi thẳng và Jacobian suy biến. Phần vùng làm việc hiển thị trên web biểu diễn khả năng đạt vị trí; việc chọn quỹ đạo còn kiểm tra va chạm và khoảng cách tới kỳ dị.
+Trên Windows cần **Python 3.9 trở lên** và trình duyệt hỗ trợ WebGL.
 
-## Chức năng trên website
+1. Tải **Code → Download ZIP**, sau đó **giải nén toàn bộ** dự án.
+2. Trong thư mục đã giải nén, bấm đúp **`Start-SCARA.bat`**. Giữ cửa sổ lệnh mở trong khi sử dụng.
+3. Trang tự mở tại địa chỉ được in sau `SCARA Lab:`. Máy chủ thử cổng 8082 trước và tự chọn cổng khác nếu cổng đó bận hoặc bị chặn.
+4. Bấm **Chạy tự động**. Mở **Nhận dạng & cổ tay q4** để xem tâm ảnh, góc vật, màu, hướng đầu gắp và số vật trong mỗi khay.
+5. Dùng **Tạm dừng** để quan sát một pha cụ thể hoặc **Đặt lại mô phỏng** trước khi đổi tốc độ băng, loại vật, tải hay bố trí trụ.
 
-- Cảnh 3D của robot, băng tải, camera, vật gắp và khay nhận; có góc nhìn toàn cảnh, từ trên và camera.
-- Điều chỉnh tốc độ cánh tay từ 80% đến 125%; thay đổi trong chu kỳ được áp dụng ở lượt gắp kế tiếp.
-- Điều chỉnh vận tốc băng tải từ 0,05 đến 0,14 m/s khi trạm sẵn sàng.
-- Camera và encoder mô phỏng phát hiện, cập nhật vị trí và xếp hàng vật cần gắp.
-- Đầu gắp bám theo vật trong cửa sổ đóng kẹp 0,30 s để giảm sai số vận tốc tương đối.
-- Chọn PID có bù trọng lực hoặc Computed Torque Control, với tải 0 kg hoặc 1,5 kg.
-- Chạy tay theo từng khớp, theo dõi giới hạn và chỉ báo kỳ dị.
-- So sánh hai nhánh Elbow-up và Elbow-down, loại nhánh va chạm trụ hoặc gần kỳ dị; chọn nhánh theo tổng hành trình góc hoặc công cơ học tuyệt đối.
-- So sánh quỹ đạo bậc ba và S-curve về jerk, lực và mô-men theo mô hình.
-- Xem đồ thị vị trí, vận tốc, gia tốc khớp, sai số bám và xuất dữ liệu CSV.
-- Thử dừng khẩn, sản phẩm lỗi và mất tín hiệu kẹp.
-- Nhận dạng vật chữ nhật hoặc chữ L từ ảnh RGB giả lập, tính tâm X/Y, góc và màu; q4 căn hướng vật khi gắp và đặt ngay ngắn vào hai khay.
+Có thể chạy từ terminal bằng `python serve.py`. Để yêu cầu một cổng cụ thể, dùng `python serve.py 8083`. Nhấn **Ctrl+C** trong cửa sổ máy chủ để dừng. Địa chỉ `127.0.0.1` là địa chỉ trên máy của người đang chạy mô phỏng.
 
-## Trình tự trình diễn
+| Muốn trình diễn | Thao tác | Dấu hiệu cần quan sát |
+|---|---|---|
+| Gắp khi băng tải đang chạy | Chọn **Vận hành → Chạy tự động** | Vật tiếp tục dịch chuyển trong pha **Đồng tốc**. Đầu gắp đi cùng vật trước khi nâng. |
+| Phân loại hai sản phẩm | Chọn **Hỗn hợp hai loại** tại mục **Vật gắp** | Chữ L xanh vào A, chữ nhật cam vào B. Hai bộ đếm tăng riêng. |
+| Căn hướng bằng q4 | Chọn **Chữ L xanh · Khay A** hoặc **Chữ nhật cam · Khay B** | Xem góc vật trên ảnh, hướng đầu gắp và sai số góc khi thả. **Đổi lô vật** để thử góc khác. |
+| Kiểm tra vùng làm việc | Bật **Vùng làm việc** hoặc chọn góc nhìn **Từ trên** | Thấy lỗ quanh đế, biên xa và phần vùng khuyết phía sau. |
+| Chọn nhánh và tránh trụ | Bật **Lập quỹ đạo**, thử lần lượt một trụ, hai trụ và cấu hình chặn hai nhánh | Bảng báo nhánh khả thi, khoảng hở, chỉ số kỳ dị và lý do bị loại. |
+| So sánh điều khiển | Chạy hai lượt với cùng loại vật, tốc độ và tải. Lần lượt chọn **PID + bù trọng lực** và **CTC** | So sánh đồ thị **Bám vật** và sai số tại pha đồng tốc. |
+| Thử xử lý sự cố | Chọn **Sản phẩm lỗi**, **Mất tín hiệu kẹp** hoặc **Dừng khẩn** | Vật lỗi không tăng bộ đếm khay. Khi dừng khẩn, robot và encoder ngừng tiến. |
 
-1. Khởi động mô phỏng rồi chọn tốc độ cánh tay, vận tốc băng tải, bộ điều khiển và tải.
-2. Bấm **Chạy tự động**. Quan sát camera phát hiện vật, đầu gắp tiếp cận, đồng tốc, nâng và đưa vật vào khay.
-3. Bật **Vùng làm việc** để đối chiếu vị trí vật với khả năng tiếp cận của robot.
-4. Mở **Lập quỹ đạo**, thử một hoặc hai trụ cản và so sánh kết quả chọn nhánh.
-5. Quan sát đồ thị và thử các tình huống sự cố mô phỏng.
+## 3. Mô hình SCARA, DH và vùng làm việc
 
-Trong chế độ gắp cơ bản, với cánh tay ở 100% và băng tải 0,09 m/s, các mốc danh định là chạm vật ở 1,20 s, bắt đầu nâng ở 1,50 s và nhả vật ở 4,11 s. Chế độ nhận dạng có thời gian phụ thuộc vị trí, hướng vật, thiết lập tốc độ và kết quả lập quỹ đạo.
+Bốn bậc tự do gồm quay vai J1, quay khuỷu J2, trượt đứng J3 và quay cổ tay J4. Gốc tọa độ ở tâm đáy robot, trục Z hướng lên và băng tải đi theo +X. Chiều dương q3 làm đầu gắp đi xuống. Mã tính toán dùng m, rad, kg, s, N và N·m. Giao diện chuyển vị trí sang mm và góc sang độ.
 
-## Nhận dạng ảnh và vai trò khớp q4
+| Thông số hình học | Giá trị | Khớp | Giới hạn |
+|---|---:|---|---:|
+| Chiều cao vai $H_0$ | 300 mm | J1, vai | −135° đến +135° |
+| Chiều dài tay $L_1$ | 250 mm | J2, khuỷu | −140° đến +140° |
+| Chiều dài tay $L_2$ | 200 mm | J3, trượt | 0–150 mm |
+| Chiều dài đầu gắp $L_4$ | 50 mm | J4, cổ tay | −180° đến +180° |
 
-Bản web mặc định bật **Nhận dạng và căn hướng q4**. Mỗi chu kỳ cấp một vật chữ nhật hoặc chữ L có vị trí và góc ngẫu nhiên trên băng tải. Nút **Nhận dạng & cổ tay q4** mở khu vực hiển thị ảnh và kết quả. Khi trạm sẵn sàng, dùng **Đổi lô vật** hoặc chọn hình dạng để thử trường hợp khác.
+### Denavit–Hartenberg chuẩn
 
-Ảnh nhìn từ trên được tổng hợp thành khung RGB 240 × 200 pixel với hiệu chuẩn 0,5 mm/pixel. Thuật toán JavaScript phân vùng theo màu, tìm miền liên thông lớn nhất và tính tâm cùng mômen diện tích để ước lượng góc. Mômen bậc ba giải quyết sự đối nhau 180° của trục PCA với vật chữ L. Hình chữ nhật có hai hướng tương đương cách nhau 180°.
+Mỗi phép biến đổi dùng thứ tự $R_z(\theta_i)T_z(d_i)T_x(a_i)R_x(\alpha_i)$.
 
-Tâm và góc từ ảnh đi trực tiếp vào động học ngược; Khay A nhận vật chữ L màu xanh, khay B nhận vật chữ nhật màu cam. Khớp q4 theo hướng vật khi gắp, sau đó căn vật về hướng chuẩn 0° của khay. Theo DH chuẩn, `ψ = q1 + q2 − q4`. Độ lệch gắp giữa vật và đầu kẹp được giữ nguyên khi mang vật. Bộ đếm chỉ tăng nếu sai số vị trí dưới 4 mm và sai số góc dưới 3°. Cảnh 3D hiển thị vật đặt gần nhất trong mỗi khay.
+| Khâu | $\theta_i$ (rad) | $d_i$ (m) | $a_i$ (m) | $\alpha_i$ (rad) |
+|---|---:|---:|---:|---:|
+| 1 | $q_1$ | 0,300 | 0,250 | 0 |
+| 2 | $q_2$ | 0 | 0,200 | $\pi$ |
+| 3 | 0 | $q_3$ | 0 | 0 |
+| 4 | $q_4$ | 0,050 | 0 | 0 |
 
-Ảnh chụp trước chuyển động robot ở đầu chu kỳ; encoder cập nhật tọa độ X sau đó. Mô hình chưa bao gồm nhiễu, che khuất hoặc hiệu chuẩn camera thực tế. Tắt nhận dạng để thử chế độ gắp cơ bản.
+Gọi TCP là điểm thao tác tại đầu gắp và $\psi$ là góc yaw của đầu gắp trong hệ đế. Động học thuận cho
 
-## Phạm vi mô phỏng
+$$
+\begin{aligned}
+x &= L_1\cos q_1 + L_2\cos(q_1+q_2),\\
+y &= L_1\sin q_1 + L_2\sin(q_1+q_2),\\
+z &= H_0-q_3-L_4,\qquad \psi = q_1+q_2-q_4 \pmod{2\pi}.
+\end{aligned}
+$$
 
-Giao diện hiển thị mm, độ và giây; mã tính toán dùng m, rad, kg, s, N và N·m. Mô hình phục vụ học tập, với cảm biến, cơ cấu kẹp và tiếp xúc được lý tưởng hóa. Đánh giá rung cơ khí thực tế cần mô hình đàn hồi hoặc số đo thực nghiệm. Tiêu chí tối ưu công cơ học dùng `∫ Σ |uᵢ q̇ᵢ| dt`, không đồng nhất với điện năng tiêu thụ của hệ truyền động.
+Dấu trừ của $q_4$ đến từ phép xoay $\pi$ quanh X ở hàng DH thứ hai. Với một TCP mục tiêu, mã tính $c_2=(x^2+y^2-L_1^2-L_2^2)/(2L_1L_2)$. Hai nghiệm khuỷu là $q_2=\operatorname{atan2}(\pm\sqrt{1-c_2^2},c_2)$ khi $|c_2|\le1$. Sau đó lấy $q_1=\operatorname{atan2}(y,x)-\operatorname{atan2}(L_2\sin q_2,L_1+L_2c_2)$, $q_3=H_0-L_4-z$ và $q_4=q_1+q_2-\psi$. Các nghiệm còn phải qua giới hạn từng khớp. Theo quy ước nhìn từ trên của mô phỏng, $q_2<0$ là **Elbow-up**, $q_2>0$ là **Elbow-down**.
 
-## Chạy và kiểm tra bản web
+Ví dụ $q=(30^\circ,-60^\circ,80\,\mathrm{mm},45^\circ)$ cho TCP $(389{,}711,\ 25{,}000,\ 170{,}000)\,\mathrm{mm}$ và yaw $-75^\circ$. Nghiệm khuỷu còn lại có $q_1\approx-22{,}659^\circ$, $q_2=60^\circ$, $q_3=80\,\mathrm{mm}$ và $q_4\approx112{,}341^\circ$, cho cùng TCP và yaw.
 
-Các tệp website nằm trong `dist/`, bao gồm thư viện Three.js và giấy phép MIT. Mã web không cần bước cài gói hoặc biên dịch.
+### Workspace và kỳ dị
 
-1. Tải kho bằng **Code → Download ZIP** và giải nén.
-2. Trên Windows có Python 3.9 trở lên, bấm đúp `Start-SCARA.bat`. Máy chủ ưu tiên cổng 8082. Nếu cổng đó bận hoặc bị Windows chặn, máy chủ tự chọn cổng trống và mở đúng địa chỉ.
-3. Giữ cửa sổ lệnh mở khi sử dụng. Nhấn `Ctrl+C` để dừng máy chủ.
+Khi xét giới hạn khớp, TCP cách trục đế theo phương ngang **160,9–450 mm** và có cao độ **100–250 mm**. Bán kính thỏa $r^2=L_1^2+L_2^2+2L_1L_2\cos q_2$. Vành bán kính **160,9–270,3 mm** phủ đủ 360°. Ở xa hơn, giới hạn quay vai làm giảm các hướng có thể tiếp cận phía sau đế.
 
-Có thể chạy `python serve.py` từ terminal. Muốn chọn cổng cụ thể, chạy `Start-SCARA.bat 8083` hoặc `python serve.py 8083`. Địa chỉ cục bộ mở trên máy của từng người.
+Jacobian giảm gọn $J_r$ ánh xạ vận tốc khớp sang $[\dot x,\dot y,\dot z,\dot\psi]^\mathsf{T}$. Với $b=q_1+q_2$, ta có
 
-Dùng `node --test` để chạy 24 kiểm thử của mô phỏng web.
+$$
+J_r =
+\begin{bmatrix}
+-y & -L_2\sin b & 0 & 0\\
+ x &  L_2\cos b & 0 & 0\\
+ 0 & 0 & -1 & 0\\
+ 1 & 1 & 0 & -1
+\end{bmatrix},
+\qquad \det J_r=L_1L_2\sin q_2.
+$$
+
+Trong giới hạn J2 của bài, kỳ dị xảy ra khi $q_2=0$. Ở tư thế duỗi thẳng đó, đầu gắp mất khả năng tạo vận tốc tức thời theo phương bán kính. Biên hình học của workspace và ràng buộc an toàn khi lập quỹ đạo được kiểm tra riêng.
+
+## 4. Chu kỳ gắp trên băng tải
+
+```mermaid
+flowchart LR
+    A["Ảnh nhìn từ trên"] --> B["Tâm, góc, hình dạng, màu"]
+    B --> C{"Đúng loại sản phẩm?"}
+    C -->|"Có"| D["Encoder cập nhật X"]
+    C -->|"Không"| E["Loại khỏi hàng đợi"]
+    D --> F["Chọn nhánh IK và đón vật"]
+    F --> G["Đồng tốc 0,30 s rồi nâng"]
+    G --> H["Căn hướng bằng q4"]
+    H --> I["Thả vào khay A hoặc B"]
+```
+
+1. **Đo vật.** Mỗi chu kỳ nhận dạng cấp một vật với vị trí và góc thay đổi. Ảnh RGB tổng hợp có kích thước **240 × 200 pixel** và tỷ lệ **0,5 mm/pixel**. Thuật toán tách vùng theo màu, chọn miền liên thông lớn nhất, rồi tính tâm và trục chính bằng mômen diện tích. Mômen bậc ba phân biệt hai hướng đối nhau của chữ L. Chữ nhật được xét theo đối xứng 180°.
+2. **Cập nhật vị trí.** Chốt tọa độ và mốc encoder khi chụp ảnh. Với số xung hiện tại $n$, mốc $n_0$ và bước $p_e=0{,}1\,\mathrm{mm/xung}$, tọa độ dọc băng ước lượng là $x=x_\mathrm{ảnh}+(n-n_0)p_e$. Ảnh cung cấp Y và yaw. Vật đạt được đưa vào hàng đợi gắp.
+3. **Đón và đồng tốc.** Lập quỹ đạo tới điểm chạm dự đoán. Trong cửa sổ **0,30 s**, tham chiếu đầu gắp đi theo vật với cùng vận tốc dọc X. Mô hình kiểm tra sai số khoảng cách dưới 4 mm và sai số vận tốc tương đối dưới 35 mm/s tại lúc xác nhận gắp. Khi bật nhận dạng, còn kiểm tra sai số hướng dưới 3°.
+4. **Nâng, căn hướng và thả.** Giữ độ lệch của vật so với đầu gắp trong suốt quá trình mang. Khi gắp, $\psi$ bám góc từ ảnh. Khi đặt, $\psi$ được đưa về hướng chuẩn **0°** của khay. Trong chế độ nhận dạng, bộ đếm chỉ tăng khi sai lệch đặt không vượt **4 mm và 3°**.
+
+| Khay | Vật hợp lệ | Tâm đặt TCP trong hệ đế (X, Y, Z) |
+|---|---|---|
+| **A** | Chữ L màu xanh | (190, −190, 125) mm |
+| **B** | Chữ nhật màu cam | (320, −190, 125) mm |
+
+Hình dạng và màu phải khớp cùng một khay. Cảnh 3D đánh dấu đường viền riêng trên mỗi khay và hiển thị vật vừa đặt gần nhất của khay đó.
+
+Băng tải mặc định chạy **0,09 m/s**, điều chỉnh từ **0,05 đến 0,14 m/s** ở trạng thái sẵn sàng. Tốc độ cánh tay **80–125%** điều chỉnh lập quỹ đạo của robot. Nếu đổi khi đang chạy, giá trị mới áp dụng từ lượt kế tiếp. Vận tốc băng và thời gian bám 0,30 s vẫn theo thông số riêng. Trong chế độ **gắp cơ bản**, cấu hình danh định có các mốc chạm **1,20 s**, xác nhận gắp **1,50 s** và nhả **4,11 s**. Khi bật nhận dạng, các mốc thay đổi theo vị trí, hướng và khay đích.
+
+## 5. Lập quỹ đạo và chọn nhánh khuỷu
+
+Bộ lập quỹ đạo thử thời điểm chạm trong cửa sổ còn gắp được. Với từng nhánh IK, nó kiểm tra giới hạn khớp, vận tốc, gia tốc, biên kỳ dị $|\sin q_2|\ge0{,}12$ và khoảng hở với trụ. Đường đi được lấy mẫu với bước không quá **4 ms** khi kiểm tra. Khoảng hở yêu cầu là **5 mm**.
+
+Trong các nhánh khả thi, có thể chọn theo **tổng hành trình góc** của J1, J2, J4 hoặc **công cơ học tuyệt đối** $\int\sum_i|u_i\dot q_i|\,dt$. Công được tính trên mô hình khớp và có đơn vị J. Nhánh đang chạy được giữ trong cả lượt vì chuyển dấu $q_2$ liên tục sẽ đi qua kỳ dị.
+
+Quỹ đạo mặc định dùng **đa thức bậc năm** để khớp vị trí, vận tốc và gia tốc ở đầu mút. Tùy chọn **S-curve bảy đoạn** áp dụng cho các chặng đi từ trạng thái nghỉ đến nghỉ. Đoạn chuyển tiếp vào và ra khỏi pha bám băng tải vẫn dùng đa thức bậc năm để khớp điều kiện biên của vật đang chạy. Bảng **Bậc ba và S-curve** so sánh các đường cùng hai đầu mút, thời lượng và tải qua jerk và bước nhảy mô-men hoặc lực.
+
+## 6. Động lực học, PID và CTC
+
+Mô hình dùng phương trình $u=M(q)\ddot q+c(q,\dot q)+G(q)$, trong đó $u=[\tau_1,\tau_2,F_3,\tau_4]^\mathsf{T}$. Khối trượt và phần đầu gắp có khối lượng danh định **0,90 kg**. Khi giữ vật, mô hình cộng tải đã chọn **0 hoặc 1,5 kg**. Vì q3 dương hướng xuống, thành phần bù trọng lực của J3 có dấu âm.
+
+| Điều khiển | Cách tính lệnh | Điểm cần quan sát |
+|---|---|---|
+| **PID + bù trọng lực** | Cộng lệnh tỉ lệ, tích phân, vi phân theo sai số khớp và thành phần bù trọng lực danh định. Tích phân được hạn chế khi bão hòa. | Ảnh hưởng của phản hồi tích phân khi tải thay đổi ở lúc gắp. |
+| **CTC** | Từ gia tốc tham chiếu và phản hồi vị trí, vận tốc, tính mô-men/lực qua mô hình động lực học danh định. | Sai số bám nhỏ khi mô hình phù hợp, và sai lệch khi tải thực thay đổi. |
+
+Trình mô phỏng web giải trạng thái bằng **RK4**, bước tích phân tối đa **2 ms**. Tab **Đồ thị theo thời gian** hiển thị vị trí, vận tốc, gia tốc và sai số bám. Nút **CSV** xuất dữ liệu của phiên đang chạy.
+
+### Kết quả đối chiếu trong bài tập lớn
+
+Các số dưới đây thuộc các ca kiểm chứng **Simscape Multibody R2025a** đã ghi trong tab **Thông số & kết quả**. Chỉ số RMS đo độ lớn sai số vị trí TCP trong toàn chu kỳ.
+
+| Tải khi gắp | PID · RMS TCP | CTC · RMS TCP | Đỉnh lực J3 từ động lực học ngược |
+|---|---:|---:|---:|
+| 0 kg | 0,742 mm | 0,000945 mm | 10,904 N |
+| 1,5 kg | 1,397 mm | 2,062 mm | 27,896 N |
+
+Với cấu hình đã thử, CTC cho RMS thấp hơn ở ca danh định. Khi xuất hiện tải 1,5 kg mà bộ điều khiển vẫn dùng mô hình danh định, PID cho RMS thấp hơn trong ca này. Kết quả phụ thuộc vào bộ hệ số điều khiển và kịch bản tải.
+
+## 7. Kiểm chứng bản web
+
+- `node --test` chạy **24 kiểm thử** về FK/IK, Jacobian, workspace, đồng tốc, giới hạn chuyển động, tránh trụ, so sánh S-curve, nhận dạng ảnh và phân loại.
+- Chạy bài thử với cấu hình mặc định của giao diện, **CTC, tải 1,5 kg, tay 100%, băng 0,09 m/s**, và hạt giống vật mặc định **3**. Trong **24 lượt đặt đầu tiên**, khay A nhận **9 vật chữ L xanh**, khay B nhận **15 vật chữ nhật cam**. Mô phỏng không ghi nhận vật bị loại hay sự cố. Sai số đặt lớn nhất khoảng **2,56 mm** về vị trí và **0,67°** về hướng.
+- Khi trình diễn, có thể chọn riêng từng loại vật để kiểm tra chỉ bộ đếm khay tương ứng tăng. Dùng **Sản phẩm lỗi** để kiểm tra vật bị loại khỏi hàng đợi.
+
+| Tệp | Vai trò |
+|---|---|
+| `Start-SCARA.bat`, `serve.py` | Khởi động trên Windows và phục vụ thư mục `dist/` bằng Python. |
+| `dist/index.html`, `dist/styles.css`, `dist/app.mjs` | Giao diện và kết nối các phần điều khiển của web. |
+| `dist/simulation.mjs` | Động học, Jacobian, động lực học, điều khiển và chu kỳ đón vật. |
+| `dist/trajectory.mjs`, `dist/collision.mjs` | Nội suy và đánh giá khoảng hở quanh trụ. |
+| `dist/vision.mjs`, `dist/vision-panel.mjs` | Ảnh RGB giả lập, nhận dạng và hiển thị kết quả phân loại. |
+| `dist/scene.mjs`, `dist/workspace.mjs` | Cảnh 3D và vùng làm việc của đầu gắp. |
+| `dist/telemetry.mjs`, `test/` | Đồ thị, xuất CSV và kiểm thử. |
+
+## 8. Giới hạn mô hình và câu hỏi bảo vệ
+
+Mô hình dùng các khâu cứng, hình học trụ cản và mô tả gắp lý tưởng. Ảnh tổng hợp có hiệu chuẩn cố định. Sai số của camera thật còn phụ thuộc ánh sáng, phối cảnh, nhiễu và che khuất. Kết quả jerk và mô-men dùng để so sánh quỹ đạo trong mô hình. Muốn đánh giá rung thực tế cần mô hình đàn hồi hoặc đo trên robot.
+
+- **Vì sao phải đồng tốc trước khi nâng?** Chênh vận tốc giữa đầu gắp và vật sẽ làm lệch điểm tiếp xúc trong thời gian đóng kẹp.
+- **Vì sao q4 vẫn cần thiết khi X, Y, Z đã đúng?** Vị trí TCP chưa xác định hướng. q4 chỉnh yaw để gắp theo góc vật và đặt về góc chuẩn của khay.
+- **Vì sao cùng một TCP có hai nghiệm?** Tay 1 và tay 2 có thể gập khuỷu về hai phía của đường từ đế đến TCP. Khoảng hở và giới hạn khớp quyết định nghiệm dùng được.
+- **Vì sao 450 mm vẫn thuộc vùng hình học nhưng cần tránh khi lập quỹ đạo?** Ở biên này, tay duỗi thẳng và Jacobian mất hạng nên robot khó điều khiển vận tốc theo hướng bán kính.
