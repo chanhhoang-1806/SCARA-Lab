@@ -1,0 +1,315 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createSimulation, forwardKinematics, geometry, inverseKinematics, jacobian } from '../dist/simulation.mjs';
+import { obstacleClearance } from '../dist/collision.mjs';
+import { sampleSCurve } from '../dist/trajectory.mjs';
+
+function advance(sim, seconds) {
+  const steps = Math.round(seconds / 0.01);
+  for (let i = 0; i < steps; i += 1) sim.tick(0.01);
+}
+
+const close = (actual, expected, eps = 1e-8) => assert.ok(Math.abs(actual - expected) <= eps, {
+  actual, expected, eps,
+});
+
+test('standard-DH FK and both analytical IK branches reproduce the report example', () => {
+  const deg = Math.PI / 180;
+  const input = [30 * deg, -60 * deg, 0.08, 45 * deg];
+  const pose = forwardKinematics(input);
+  for (const [i, value] of [0.389711431703, 0.025, 0.17, -75 * deg].entries()) close(pose[i], value);
+  for (const sign of [1, -1]) {
+    const branch = inverseKinematics(pose, input, sign);
+    assert.equal(Math.sign(branch[1]), sign);
+    forwardKinematics(branch).forEach((value, i) => close(value, pose[i]));
+  }
+  assert.equal(inverseKinematics([0.46, 0, 0.15, 0]), null);
+  const J = jacobian(input);
+  close(J[0][0] * J[1][1] - J[0][1] * J[1][0], geometry.L1 * geometry.L2 * Math.sin(input[1]));
+});
+
+test('nominal cycle follows camera and encoder, synchronizes and repeats continuously', () => {
+  const sim = createSimulation();
+  const { state } = sim;
+  assert.equal(state.phase, 'ready');
+  assert.equal(state.camera, null);
+  close(state.touchTime, 1.2);
+  close(state.captureTime, 1.5);
+  close(state.releaseTime, 4.11);
+  assert.equal(state.phaseTimes.at(-1), state.duration);
+  assert.ok(sim.start());
+  advance(sim, 0.5);
+  assert.ok(state.camera.accepted);
+  assert.equal(state.queueLength, 1);
+  close(state.encoder, 450, 1);
+  assert.ok(Math.abs(state.encoderPositionError) < 0.0001);
+  advance(sim, 0.85);
+  assert.equal(state.phase, 'tracking');
+  const planned = state.referenceTcp;
+  const J = jacobian(state.referenceQ);
+  close(planned[0], state.object.x);
+  close(planned[1], state.object.y);
+  close(planned[2], state.object.z);
+  close(J[0].reduce((v, item, i) => v + item * state.referenceDq[i], 0), state.beltSpeed);
+  assert.ok(state.velocityError < 0.001);
+  advance(sim, 0.2);
+  assert.equal(state.picked, 1);
+  assert.equal(state.object.status, 'held');
+  assert.ok(state.captureError < 0.001);
+  advance(sim, 2.65);
+  assert.equal(state.object.status, 'placed');
+  assert.equal(state.placed, 1);
+  const atRelease = [state.object.x, state.object.y, state.object.z];
+  advance(sim, 0.4);
+  assert.deepEqual([state.object.x, state.object.y, state.object.z], atRelease);
+  advance(sim, 0.6);
+  const beforeRepeat = [...state.q];
+  advance(sim, 0.04);
+  assert.equal(state.cycle, 2);
+  assert.equal(state.cycleCount, 1);
+  assert.equal(state.object.status, 'incoming');
+  assert.ok(state.q.every((value, i) => Math.abs(value - beforeRepeat[i]) < 0.005));
+  advance(sim, 4.3);
+  assert.equal(state.placed, 2);
+});
+
+test('recipe speed replans across the full range and invalid input is ignored', () => {
+  const sim = createSimulation();
+  assert.equal(sim.configure({ speed: 0.2 }), false);
+  assert.equal(sim.configure({ mode: 'unavailable' }), false);
+  for (const speed of [0.05, 0.08, 0.11, 0.14]) {
+    assert.ok(sim.configure({ speed, mode: 'PID', payload: 0 }));
+    assert.equal(sim.state.mode, 'pid');
+    assert.ok(sim.start());
+    assert.equal(sim.configure({ speed: 0.09 }), false);
+    advance(sim, 4.3);
+    assert.equal(sim.state.placed, 1);
+    assert.equal(sim.state.fault, null);
+    assert.ok(sim.state.captureError < 0.001);
+    assert.ok(sim.reset());
+  }
+});
+
+test('arm speed changes the robot timing while keeping encoder speed and synchronized capture', () => {
+  const runs = [0.8, 1, 1.25].map((armSpeed) => {
+    const sim = createSimulation();
+    const { state } = sim;
+    assert.ok(sim.configure({ armSpeed }));
+    close(state.armSpeed, armSpeed);
+    close(state.beltSpeed, 0.09);
+    close(state.captureTime - state.touchTime, 0.30);
+    assert.ok(sim.start());
+    advance(sim, 0.5);
+    close(state.beltTravel, 0.09 * state.elapsed);
+    close(state.encoder, 450, 1);
+    const encoderAtHalfSecond = state.encoder;
+    advance(sim, state.touchTime + 0.15 - state.time);
+    assert.equal(state.phase, 'tracking');
+    const J = jacobian(state.referenceQ);
+    close(J[0].reduce((speed, entry, index) => speed + entry * state.referenceDq[index], 0), state.beltSpeed);
+    for (let i = 0; i < 4; i += 1) {
+      assert.ok(Math.abs(state.referenceDq[i]) <= [2.5, 3, 0.4, 3.5][i]);
+      assert.ok(Math.abs(state.referenceDdq[i]) <= [12, 15, 4, 18][i]);
+    }
+    advance(sim, state.releaseTime + 0.05 - state.time);
+    assert.ok(state.captureError < 0.004);
+    assert.equal(state.placed, 1);
+    assert.equal(state.fault, null);
+    return { approach: state.touchTime, duration: state.duration, encoderAtHalfSecond };
+  });
+  assert.ok(runs.every((run) => run.encoderAtHalfSecond === runs[0].encoderAtHalfSecond));
+  assert.ok(runs[0].approach > runs[1].approach && runs[1].approach > runs[2].approach);
+  assert.ok(runs[0].duration > runs[1].duration && runs[1].duration > runs[2].duration);
+});
+
+test('arm speed edits during an active cycle only take effect in the next cycle', () => {
+  const sim = createSimulation();
+  const { state } = sim;
+  assert.equal(sim.configure({ armSpeed: NaN }), false);
+  assert.equal(sim.configure({ armSpeed: 0.79 }), false);
+  assert.equal(sim.configure({ armSpeed: 1.26 }), false);
+  assert.ok(sim.start());
+  advance(sim, 0.70);
+  const originalDuration = state.duration;
+  assert.ok(sim.configure({ armSpeed: 0.80 }));
+  close(state.pendingArmSpeed, 0.80);
+  assert.ok(sim.configure({ armSpeed: 1 }));
+  assert.equal(state.pendingArmSpeed, null);
+  assert.ok(sim.pause());
+  assert.ok(sim.configure({ armSpeed: 1.25 }));
+  close(state.armSpeed, 1);
+  close(state.pendingArmSpeed, 1.25);
+  assert.ok(sim.start());
+  advance(sim, 4.3);
+  close(state.armSpeed, 1);
+  close(state.duration, originalDuration);
+  close(state.beltTravel, 0.09 * state.elapsed);
+  assert.equal(state.placed, 1);
+  advance(sim, 0.25);
+  assert.equal(state.cycle, 2);
+  close(state.armSpeed, 1.25);
+  assert.equal(state.pendingArmSpeed, null);
+  assert.ok(state.duration < originalDuration);
+  close(state.beltTravel, 0.09 * state.elapsed);
+  advance(sim, state.releaseTime + 0.05 - state.time);
+  assert.equal(state.placed, 2);
+});
+
+test('emergency stop freezes the encoder and robot until reset and restart', () => {
+  const sim = createSimulation();
+  const { state } = sim;
+  assert.ok(sim.start());
+  advance(sim, 0.45);
+  const ticking = [state.elapsed, state.encoder, ...state.q];
+  assert.equal(sim.inject('gate'), false);
+  assert.ok(sim.inject('estop'));
+  assert.equal(state.fault.kind, 'estop');
+  assert.equal(sim.start(), false);
+  advance(sim, 0.25);
+  assert.deepEqual([state.elapsed, state.encoder, ...state.q], ticking);
+  assert.ok(sim.clearFault());
+  assert.ok(sim.start());
+  advance(sim, 0.15);
+  assert.ok(state.encoder > ticking[1]);
+  assert.ok(sim.inject('e-stop'));
+  assert.equal(state.running, false);
+  assert.equal(state.fault.kind, 'estop');
+  assert.ok(sim.clearFault());
+  assert.ok(sim.start());
+  advance(sim, 3.65);
+  assert.equal(state.placed, 1);
+});
+
+test('vision rejection removes the target and vacuum failure cannot count as an accepted placement', () => {
+  const rejected = createSimulation();
+  assert.ok(rejected.inject('reject'));
+  assert.ok(rejected.start());
+  advance(rejected, 0.4);
+  assert.equal(rejected.state.camera.accepted, false);
+  assert.equal(rejected.state.queueLength, 0);
+  advance(rejected, 4);
+  assert.equal(rejected.state.rejected, 1);
+  assert.equal(rejected.state.picked, 0);
+  assert.equal(rejected.state.placed, 0);
+
+  const vacuum = createSimulation();
+  assert.ok(vacuum.start());
+  assert.ok(vacuum.inject('vacuum'));
+  advance(vacuum, 1.6);
+  assert.equal(vacuum.state.fault.kind, 'vacuum');
+  assert.equal(vacuum.state.rejected, 1);
+  assert.equal(vacuum.state.picked, 0);
+  assert.equal(vacuum.state.vacuumOn, false);
+  assert.ok(vacuum.clearFault());
+  assert.ok(vacuum.start());
+  advance(vacuum, 3);
+  assert.equal(vacuum.state.placed, 0);
+});
+
+test('manual jog enforces hard limits and optional singularity guard', () => {
+  const sim = createSimulation();
+  const { state } = sim;
+  const before = [...state.q];
+  assert.equal(sim.jog(2, 0.3), false);
+  assert.equal(sim.jog(1, -state.q[1]), false);
+  assert.deepEqual(state.q, before);
+  assert.ok(sim.jog(0, 0.02));
+  close(state.q[0], before[0] + 0.02);
+  assert.ok(sim.start());
+  assert.equal(sim.jog(0, 0.02), false);
+  assert.ok(sim.pause());
+  assert.ok(sim.configure({ guardEnabled: false }));
+  assert.ok(sim.jog(1, -state.q[1]));
+  assert.ok(state.singularity.near);
+  assert.equal(sim.start(), false);
+  assert.ok(sim.reset());
+  assert.ok(sim.start());
+});
+
+test('the two feasible IK branches are compared by the requested independent costs', () => {
+  const sim = createSimulation();
+  const { state } = sim;
+  const [positive, negative] = state.planning.candidates;
+  assert.deepEqual([positive.elbow, negative.elbow], [1, -1]);
+  assert.ok(positive.feasible && negative.feasible);
+  assert.ok(positive.travel < negative.travel);
+  assert.ok(negative.energy < positive.energy);
+  assert.ok(positive.manipulability >= geometry.L1 * geometry.L2 * 0.12);
+  assert.equal(positive.clearance, null);
+  assert.equal(state.planning.selected, 1);
+  assert.ok(sim.configure({ objective: 'energy' }));
+  assert.equal(state.planning.selected, -1);
+  assert.ok(state.q[1] < 0);
+  assert.ok(state.comparisonMove.duration > 0);
+});
+
+test('pausing a newly replanned JOG move retains the physical elbow branch', () => {
+  const sim = createSimulation();
+  assert.ok(sim.start());
+  advance(sim, 0.25);
+  assert.ok(sim.pause());
+  assert.ok(sim.jog(0, 0.005));
+  assert.ok(sim.start());
+  assert.ok(sim.pause());
+  assert.ok(sim.state.elapsed > 0);
+  close(sim.state.time, 0);
+  const before = [...sim.state.q];
+  assert.ok(sim.configure({ objective: 'energy' }));
+  assert.deepEqual(sim.state.q, before);
+  assert.equal(sim.state.planning.selected, 1);
+  assert.equal(sim.state.planning.candidates.find(({ elbow }) => elbow === -1).feasible, false);
+});
+
+test('one or two finite cylinders reject the interfering branch and the other completes consecutive cycles', () => {
+  for (const [obstaclePreset, profile] of [['one', 'quintic'], ['two', 's-curve']]) {
+    const sim = createSimulation();
+    const { state } = sim;
+    assert.ok(sim.configure({ obstaclePreset, profile }));
+    const [rejected, feasible] = state.planning.candidates;
+    assert.equal(state.planning.selected, -1);
+    assert.equal(rejected.feasible, false);
+    assert.match(rejected.reason, /trụ [12]/);
+    assert.equal(feasible.feasible, true);
+    assert.ok(feasible.clearance >= 0.005);
+    assert.ok(sim.start());
+    assert.equal(sim.configure({ obstaclePreset: 'none' }), false);
+    advance(sim, state.phaseTimes[4] + 0.24);
+    assert.equal(state.phase, 'transfer');
+    if (profile === 's-curve') {
+      const { from, to, duration } = state.comparisonMove;
+      const expected = sampleSCurve(from, to, state.time - state.phaseTimes[4], duration);
+      state.referenceQ.forEach((value, index) => close(value, expected.q[index]));
+      state.referenceDdq.forEach((value, index) => close(value, expected.ddq[index]));
+    }
+    advance(sim, 9);
+    assert.equal(state.placed, 2);
+    assert.equal(state.fault, null);
+    assert.ok(state.q[1] < 0);
+    assert.equal(state.planning.selected, -1);
+  }
+});
+
+test('fully obstructed trajectories remain idle until the obstacle preset is changed', () => {
+  const sim = createSimulation();
+  assert.ok(sim.configure({ obstaclePreset: 'blocked', profile: 's-curve' }));
+  assert.equal(sim.state.obstacles.length, 2);
+  assert.equal(sim.state.planning.selected, null);
+  assert.equal(sim.state.comparisonMove, null);
+  assert.ok(sim.state.planning.candidates.every((candidate) => !candidate.feasible && /trụ/.test(candidate.reason)));
+  assert.equal(sim.start(), false);
+  advance(sim, 0.3);
+  close(sim.state.elapsed, 0);
+  assert.equal(sim.state.encoder, 0);
+  assert.equal(sim.configure({ obstaclePreset: 'unavailable' }), false);
+  assert.ok(sim.configure({ obstaclePreset: 'one' }));
+  assert.ok(sim.start());
+  advance(sim, sim.state.releaseTime + 0.2);
+  assert.equal(sim.state.placed, 1);
+});
+
+test('cylinder overlap in XY is clear when its height stays below the arm', () => {
+  const q = inverseKinematics(geometry.place, undefined, 1);
+  const cylinder = { id: 'A', x: 0, y: -0.250, radius: 0.023, height: 0.37 };
+  assert.ok(obstacleClearance(q, [cylinder], geometry).distance < 0);
+  assert.ok(obstacleClearance(q, [{ ...cylinder, height: 0.20 }], geometry).distance > 0.07);
+});
