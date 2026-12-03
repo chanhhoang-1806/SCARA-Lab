@@ -199,6 +199,20 @@ Với cấu hình đã thử, CTC cho RMS thấp hơn ở ca danh định. Khi x
 - Chạy bài thử với cấu hình mặc định của giao diện, **CTC, tải 1,5 kg, tay 100%, băng 0,09 m/s**, và hạt giống vật mặc định **3**. Trong **24 lượt đặt đầu tiên**, khay A nhận **9 vật chữ L xanh**, khay B nhận **15 vật chữ nhật cam**. Mô phỏng không ghi nhận vật bị loại hay sự cố. Sai số đặt lớn nhất khoảng **2,56 mm** về vị trí và **0,67°** về hướng.
 - Khi trình diễn, có thể chọn riêng từng loại vật để kiểm tra bộ đếm khay tương ứng. Bấm **Thử tay đẩy** để quan sát việc loại vật lỗi sang khay riêng.
 
+### Phép thử trạm loại sản phẩm lỗi
+
+| Ca đã kiểm chứng | Thiết lập | Kết quả trong mô phỏng |
+|---|---|---|
+| Ba vật lỗi liên tiếp | Chạy lô 12 vật ở **Cấp tự do**, băng **0,14 m/s**. Đánh dấu lần lượt ba vật đầu là lỗi. | Tay đẩy hoàn tất ba lượt loại. Bộ đếm **Đã vào khay lỗi** tăng 3. Robot đặt 2 vật đạt và 7 vật đạt vượt qua vùng gắp, được ghi riêng là bỏ lỡ. |
+| Dừng khẩn giữa hành trình đẩy | Bấm **Thử tay đẩy** để cấp lô 3 vật. Khi demo tạm dừng và tay đẩy đang vươn, bấm **Dừng khẩn**. Sau đó bấm **Khôi phục → Chạy tiếp**. | Khi dừng, tay đẩy, vật lỗi, các khớp robot và encoder giữ nguyên trạng thái. **Khôi phục** xóa lỗi, trạm đợi lệnh **Chạy tiếp**. Kết thúc lô, 1 vật vào khay lỗi đúng một lần, 2 vật vào khay đạt và 0 vật bỏ lỡ. |
+
+### Đề xuất bổ sung cho trạm loại
+
+- **Kẹt tay đẩy.** Giả lập tay đẩy không về vị trí gốc sau thời gian chờ. Tiêu chí đạt là trạm báo lỗi, giữ vật phía trước tay đẩy và chỉ cấp tiếp sau khi tay đẩy về gốc và người vận hành xác nhận khôi phục.
+- **Khay lỗi đầy.** Đặt sức chứa thử là 3 vật. Khi khay đầy, hệ thống báo thay khay và giữ vật lỗi kế tiếp trước trạm đẩy. Tiếp tục sau khi xác nhận khay rỗng.
+
+### Tệp chính
+
 | Tệp | Vai trò |
 |---|---|
 | `Start-SCARA.bat`, `serve.py` | Khởi động trên Windows và phục vụ thư mục `dist/` bằng Python. |
