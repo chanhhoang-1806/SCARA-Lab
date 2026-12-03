@@ -159,64 +159,78 @@ test('arm speed edits during an active cycle only take effect in the next cycle'
   assert.equal(state.placed, 2);
 });
 
-test('a finite product batch accelerates with backlog and stops after the requested quantity', () => {
+test('live feeding moves several products at once and accounts for every placed or missed product', () => {
   const sim = createSimulation({ visionEnabled: true, visionSeed: 3 });
   const { state } = sim;
   assert.ok(sim.configure({ obstaclePreset: 'two' }));
   const normalDuration = state.duration;
   for (const invalid of [0, -1, 1.5, Infinity, '6']) assert.equal(sim.addProducts(invalid), false);
   assert.ok(sim.addProducts(7));
-  assert.equal(state.pendingProducts, 7);
-  assert.ok(sim.start());
+  assert.equal(state.running, true);
+  assert.equal(state.onBeltCount, 1);
+  const inlet = state.beltItems[0].x;
   assert.equal(state.pendingProducts, 6);
+  advance(sim, 1.5);
+  assert.ok(state.onBeltCount >= 3);
+  assert.ok(state.object.x < inlet);
   assert.ok(state.duration < normalDuration);
-  const speeds = [];
+  assert.equal(state.armSpeed, 1.25);
+  const nearby = state.beltItems[0];
+  const xBefore = nearby.x;
+  advance(sim, .1);
+  close(nearby.x, xBefore - .009, .0002);
   for (let step = 0; step < 5500 && state.running; step += 1) {
-    if (speeds.length < state.cycle) speeds.push(state.armSpeed);
     close(state.beltSpeed, 0.09);
     if (state.phase === 'tracking') close(state.captureTime - state.touchTime, 0.30);
     sim.tick(.01);
   }
-  assert.deepEqual(speeds, [1.25, 1.25, 1.1, 1.1, 1.1, 1, 1]);
   assert.equal(state.pendingProducts, 0);
+  assert.equal(state.onBeltCount, 0);
   assert.equal(state.batchComplete, true);
   assert.equal(state.running, false);
   assert.equal(state.fault, null);
-  assert.equal(state.placed, 7);
-  assert.equal(state.bins.cyan + state.bins.orange, 7);
+  assert.ok(state.placed > 0 && state.missed > 0);
+  assert.equal(state.placed + state.missed, 7);
+  assert.equal(state.bins.cyan + state.bins.orange, state.placed);
   assert.equal(sim.start(), false);
+  const placed = state.placed;
   assert.ok(sim.addProducts(1));
-  assert.ok(sim.start());
-  advance(sim, state.duration + .04);
-  assert.equal(state.placed, 8);
+  assert.equal(state.running, true);
+  advance(sim, 8);
+  assert.equal(state.placed, placed + 1);
+  assert.equal(state.armSpeed, 1);
   assert.equal(state.batchComplete, true);
   assert.ok(sim.reset());
-  assert.equal(state.pendingProducts, null);
+  assert.equal(state.liveFeed, false);
 });
 
-test('adding products while running queues the next pieces without speeding up the current pick', () => {
+test('adding product keeps the ongoing trajectory and moves physical pieces under pause and reject', () => {
   const sim = createSimulation();
   const { state } = sim;
   assert.ok(sim.start());
-  advance(sim, .2);
+  advance(sim, 1);
   const originalDuration = state.duration;
-  assert.ok(sim.addProducts(3));
-  assert.ok(sim.addProducts(3));
-  assert.equal(state.pendingProducts, 6);
+  assert.ok(sim.addProducts(1));
+  assert.equal(state.onBeltCount, 2);
+  assert.ok(sim.addProducts(5));
+  assert.equal(state.pendingProducts, 5);
   close(state.armSpeed, 1);
   close(state.duration, originalDuration);
+  advance(sim, .8);
+  assert.equal(state.onBeltCount, 3);
+  const positions = state.beltItems.map((item) => item.x);
   assert.ok(sim.pause());
+  assert.ok(sim.addProducts(1));
+  advance(sim, .4);
+  assert.equal(state.running, false);
+  assert.deepEqual(state.beltItems.map((item) => item.x), positions);
   assert.ok(sim.start());
-  assert.equal(state.pendingProducts, 6);
   assert.ok(sim.inject('reject'));
-  advance(sim, state.duration - state.time + .04);
   assert.equal(state.rejected, 1);
-  assert.equal(state.cycle, 2);
-  assert.equal(state.pendingProducts, 5);
-  close(state.armSpeed, 1.25);
+  assert.ok(state.beltItems.some((item) => item.status === 'rejected'));
   advance(sim, 50);
-  assert.equal(state.placed, 6);
-  assert.equal(state.rejected, 1);
+  assert.equal(state.placed + state.rejected + state.missed, 8);
+  assert.equal(state.fault, null);
   assert.equal(state.batchComplete, true);
 });
 

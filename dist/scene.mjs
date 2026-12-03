@@ -511,6 +511,7 @@ export function createScene(canvas) {
   const outputs = makeOutput(scene, materials);
   const beacon = makeBeacon(scene, materials);
   const tracking = makePart(scene, materials);
+  const beltPieces = [];
   const placedPieces = [makeWorkpiece(scene, materials), makeWorkpiece(scene, materials)];
   const updateObstaclePosts = makeObstaclePosts(scene);
   let workspace;
@@ -589,11 +590,14 @@ export function createScene(canvas) {
       item.part.rotation.y = pose.yaw || 0;
       for (const [shape, body] of Object.entries(item.variants)) {
         body.visible = shape === (pose.shape || 'rectangle');
-        body.material = pose.status === 'rejected' ? materials.red
+        body.material = pose.status === 'rejected' ? materials.red : pose.status === 'missed' ? materials.steel
           : pose.color === 'orange' ? materials.packageOrange : materials.packageCyan;
       }
     };
     showPiece(tracking, state.visionEnabled && object.status === 'placed' ? null : object);
+    const items = state.beltItems ?? [];
+    while (beltPieces.length < items.length) beltPieces.push(makeWorkpiece(scene, materials));
+    beltPieces.forEach((piece, index) => showPiece(piece, items[index]));
     for (const [index, color] of ['cyan', 'orange'].entries()) {
       showPiece(placedPieces[index], state.visionEnabled ? state.placedItems?.findLast(piece => piece.color === color) : null);
     }

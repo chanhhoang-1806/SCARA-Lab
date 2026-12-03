@@ -29,6 +29,7 @@ export function createVisionPanel({ onConfigure }) {
     pixels.putImageData(new ImageData(frame.data, frame.width, frame.height), 0, 0);
     context.imageSmoothingEnabled = false;
     context.drawImage(buffer, 0, 0, canvas.width, canvas.height);
+    if (!camera.bounds) return;
     const c = frame.calibration;
     const x = (camera.x - c.minX) / (c.maxX - c.minX) * canvas.width;
     const y = (c.maxY - camera.y) / (c.maxY - c.minY) * canvas.height;
@@ -65,8 +66,8 @@ export function createVisionPanel({ onConfigure }) {
     const camera = enabled ? state.camera : null;
     if (lastFrame !== camera?.frame) { lastFrame = camera?.frame; draw(camera); }
     const accepted = camera?.accepted;
-    $('vision-status').dataset.state = !enabled ? 'off' : accepted ? 'accepted' : 'rejected';
-    write('vision-status', !enabled ? 'Gắp cơ bản' : accepted ? 'Đã nhận dạng' : 'Sản phẩm lỗi');
+    $('vision-status').dataset.state = !camera ? 'off' : accepted ? 'accepted' : 'rejected';
+    write('vision-status', !enabled ? 'Gắp cơ bản' : !camera ? 'Chờ nhận dạng' : accepted ? 'Đã nhận dạng' : 'Sản phẩm lỗi');
     write('vision-shape-name', camera ? (camera.shape === 'l' ? 'Chữ L' : 'Chữ nhật') : '—');
     write('vision-center', camera ? number(1000 * camera.x) + ' / ' + number(1000 * camera.y) + ' mm' : '—');
     write('vision-angle', camera ? number(degrees(camera.yaw)) + '°' : '—');
@@ -76,9 +77,11 @@ export function createVisionPanel({ onConfigure }) {
     write('vision-tcp-yaw', number(degrees(state.tcp[3])) + '°');
     write('vision-place-error', state.placementError ? number(degrees(state.placementError.yaw), 2) + '°' : '—');
     write('vision-bin-a', String(state.bins.cyan)); write('vision-bin-b', String(state.bins.orange));
-    write('vision-frame-caption', enabled ? 'Ảnh đầu chu kỳ ' + state.cycle + ' · góc vàng là hướng vật nhận dạng' : 'Ảnh camera giả lập');
+    write('vision-frame-caption', enabled ? (state.liveFeed ? 'Ảnh tại điểm quét' : 'Ảnh đầu chu kỳ ' + state.cycle)
+      + ' · góc vàng là hướng vật nhận dạng' : 'Ảnh camera giả lập');
     write('vision-motion', !enabled ? 'Bật nhận dạng ở trạng thái sẵn sàng.'
-      : !accepted ? 'Robot bỏ qua vật lỗi để băng tải đưa vật tới đầu ra.'
+      : !camera ? 'Camera sẽ nhận dạng vật khi đi qua điểm quét.'
+        : !accepted ? 'Robot bỏ qua vật lỗi để băng tải đưa vật tới đầu ra.'
         : state.vacuumOn ? 'q4 đang căn hướng vật về 0° trước khi hạ vào khay.'
           : state.object.status === 'placed' ? 'Đã kiểm tra vị trí và góc đặt trong khay.'
             : 'Tâm và góc từ ảnh được dùng để lập quỹ đạo gắp.');

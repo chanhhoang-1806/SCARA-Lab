@@ -34,6 +34,7 @@ const formats = [0, 1, 2, 3].map((digits) => new Intl.NumberFormat('vi-VN', {
 const format = (value, digits = 0) => formats[digits].format(value);
 const phaseNames = {
   ready: ['Chờ lệnh', -1],
+  feeding: ['Chờ vật vào vùng đón', -1],
   bypass: ['Cho sản phẩm lỗi đi qua', -1],
   transit: ['Di chuyển tới băng', 0],
   approach: ['Hạ đầu gắp', 0],
@@ -99,10 +100,10 @@ function renderEvents() {
 function renderUI() {
   const alarm = Boolean(state.fault);
   const bypassing = state.phase === 'bypass';
-  const blockedPlan = !state.running && !bypassing && state.planning?.selected === null;
-  const ready = !state.running && state.time < 1e-7 && !alarm;
+  const blockedPlan = !state.running && !state.liveFeed && !bypassing && state.planning?.selected === null;
+  const ready = !state.running && !state.liveFeed && state.time < 1e-7 && !alarm;
   const batchComplete = state.batchComplete && state.pendingProducts === 0;
-  const inspect = !state.running && !alarm && !state.vacuumOn;
+  const inspect = !state.running && !alarm && !state.vacuumOn && (!state.liveFeed || state.phase === 'feeding');
   const status = alarm ? 'Đang liên động' : state.running ? 'Đang chạy'
     : blockedPlan ? 'Chưa có quỹ đạo' : batchComplete ? 'Đã xong lô' : ready || state.batchComplete ? 'Sẵn sàng' : 'Tạm dừng';
   statePill.dataset.state = alarm ? 'fault' : state.running ? 'running' : ready && !blockedPlan ? 'ready' : 'paused';
@@ -128,7 +129,7 @@ function renderUI() {
       : blockedPlan ? 'Mở Lập quỹ đạo để xem nhánh bị loại.'
         : batchComplete ? 'Đã xử lý hết lô. Thêm sản phẩm để chạy tiếp.' : 'Khởi động chu kỳ gắp tự động.'));
   write($('feed-status'), state.pendingProducts === null ? 'Đang ở chế độ cấp liên tục.'
-    : format(state.pendingProducts) + ' sản phẩm chờ cấp.');
+    : format(state.onBeltCount) + ' trên băng · ' + format(state.pendingProducts) + ' chờ khoảng trống');
   speed.disabled = !ready;
   armSpeed.disabled = alarm;
   mode.disabled = !ready;
@@ -150,7 +151,7 @@ function renderUI() {
   payload.value = state.payload;
 
   const [phase, activeStep] = phaseNames[state.phase] ?? phaseNames.ready;
-  write($('phase-count'), state.phase === 'ready' ? phase : 'Lượt ' + state.cycle + ' · ' + phase);
+  write($('phase-count'), state.phaseIndex < 0 ? phase : 'Lượt ' + state.cycle + ' · ' + phase);
   steps.forEach((step, index) => {
     step.classList.toggle('current', index === activeStep);
     step.classList.toggle('past', index < activeStep);
@@ -164,8 +165,10 @@ function renderUI() {
   $('acknowledge').disabled = !alarm && !state.pendingVacuum;
   $('fault-detail').hidden = !alarm;
   write($('fault-detail'), state.fault?.message ?? '');
-  write($('object-state'), objectNames[state.object.status] ?? 'Đang cấp phôi');
-  write($('queue-count'), format(state.queueLength));
+  write($('object-state'), objectNames[state.object.status] ?? 'Chờ robot chọn vật');
+  const tracked = state.beltItems.filter((item) => item.status === 'tracked').length;
+  write($('queue-count'), format(state.queueLength + tracked));
+  write($('missed-count'), format(state.missed));
   write($('reject-count'), format(state.rejected));
   write($('camera-target'), state.camera?.accepted && !state.vacuumOn && state.object.status === 'tracked'
     ? format(state.target[0] * 1000, 1) + ' mm' : '—');

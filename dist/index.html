@@ -84,7 +84,7 @@
               </div>
               <form class="feed-form" id="feed-form">
                 <label for="product-count">Số lượng sản phẩm thêm</label>
-                <input type="number" id="product-count" name="quantity" min="1" step="1" value="6" required aria-describedby="feed-status">
+                <input type="number" id="product-count" name="quantity" min="1" step="1" value="1" required aria-describedby="feed-status">
                 <button type="submit" class="button secondary">Thêm sản phẩm</button>
                 <output class="slider-hint" id="feed-status" for="product-count">Đang ở chế độ cấp liên tục.</output>
               </form>
@@ -169,6 +169,7 @@
             <dl class="sensor-list">
               <div><dt>Vật trên băng</dt><dd id="object-state">Chờ phát hiện</dd></div>
               <div><dt>Vật đã nhận dạng chờ gắp</dt><dd id="queue-count">0</dd></div>
+              <div><dt>Bỏ lỡ lượt gắp · vật xám</dt><dd id="missed-count">0</dd></div>
               <div><dt>Tọa độ vật từ encoder · X</dt><dd id="camera-target">—</dd></div>
               <div><dt>Sản phẩm lỗi đã loại</dt><dd id="reject-count">0</dd></div>
             </dl>
@@ -267,7 +268,7 @@
           <p>Tâm và góc nhận dạng được đưa vào động học ngược. Khay A nhận vật chữ L màu xanh. Khay B nhận vật chữ nhật màu cam. Hai khay có hướng chuẩn 0°. Khi gắp, đầu kẹp khớp hướng vật. Khi di chuyển, khớp q4 xoay để vật về hướng chuẩn trước khi hạ. Liên kết gắp giữ nguyên độ lệch giữa vật và đầu kẹp, nên sai số nhận dạng còn được phản ánh ở sai số góc đặt.</p>
           <p>Khi phát hiện sản phẩm lỗi, robot giữ nguyên tư thế và bỏ qua lượt gắp. Băng tải đưa vật đã đánh dấu đỏ tới đầu ra rồi tự cấp sản phẩm tiếp theo.</p>
           <p class="formula">ψ = q1 + q2 − q4 · q4 = q1 + q2 − ψ</p>
-          <p>Ảnh được chụp trước chuyển động robot ở đầu chu kỳ, khi vật nằm trong vùng camera. Encoder tiếp tục cập nhật vị trí dọc băng tải. Bộ đếm khay chỉ tăng khi vật được đặt trong ngưỡng 4 mm và 3°. Đây là mô phỏng ảnh tổng hợp, chưa bao gồm nhiễu, che khuất hoặc hiệu chuẩn camera thực tế.</p>
+          <p>Ở chế độ thêm vật, ảnh được chụp khi từng vật đi qua điểm quét. Encoder tiếp tục cập nhật vị trí dọc băng tải. Bộ đếm khay chỉ tăng khi vật được đặt trong ngưỡng 4 mm và 3°. Đây là mô phỏng ảnh tổng hợp, chưa bao gồm nhiễu, che khuất hoặc hiệu chuẩn camera thực tế.</p>
         </div></section>
         <section class="card results-card"><div class="card-head"><div><h2>Đối chiếu PID và CTC</h2><p>Kết quả đã chạy trong Simscape Multibody R2025a</p></div><svg class="head-icon" aria-hidden="true"><use href="#i-chart"/></svg></div><div class="card-body prose">
           <div class="table-scroll"><table><thead><tr><th>Tải khi gắp</th><th>PID · RMS TCP</th><th>CTC · RMS TCP</th><th>Đỉnh lực trượt · ID</th></tr></thead><tbody><tr><td>0 kg</td><td>0,742 mm</td><td><strong>0,000945 mm</strong></td><td>10,904 N</td></tr><tr><td>1,5 kg</td><td><strong>1,397 mm</strong></td><td>2,062 mm</td><td>27,896 N</td></tr></tbody></table></div>

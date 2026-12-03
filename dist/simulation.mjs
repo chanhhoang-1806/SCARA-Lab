@@ -43,6 +43,7 @@ export const geometry = Object.freeze({
 const { H0, L1, L2, L4, lower, upper, objectStart, place, home, beltInlet, beltOutlet, beltDirection } = geometry;
 const PICK_ENTRY_X = 0.39;
 const PICK_EXIT_X = 0.16;
+const FEED_SPACING = 0.060;
 const NO_PICK_PLANNING = { selected: null, candidates: [] };
 const VELOCITY_LIMIT = [2.5, 3, 0.4, 3.5];
 const ACCELERATION_LIMIT = [12, 15, 4, 18];
@@ -434,12 +435,13 @@ export function createSimulation(initial = {}) {
     beltSpeed: NORMAL_SPEED, armSpeed: 1, baseArmSpeed: 1, pendingArmSpeed: null, mode: 'ctc', payload: 1.5, guardEnabled: true,
     obstaclePreset: 'none', obstacles: obstaclePresets.none, objective: 'travel', profile: 'quintic',
     running: false, time: 0, elapsed: 0, cycle: 1, cycleCount: 0,
-    pendingProducts: null, batchComplete: false,
+    liveFeed: false, pendingProducts: 0, batchComplete: false, beltItems: [], missed: 0,
     picked: 0, placed: 0, rejected: 0, encoder: 0, beltTravel: 0, events: [],
     fault: null, jogging: false,
     visionEnabled: initial.visionEnabled === true, visionSeed: (initial.visionSeed ?? 137) >>> 0,
     visionShape: 'mixed', bins: { cyan: 0, orange: 0 }, placedItems: [], placementError: null,
     get pendingVacuum() { return vacuumPending; },
+    get onBeltCount() { return this.beltItems.length + Number(!captured && isOnBelt(this.object)); },
   };
   let plan;
   let beltTravel = 0;
@@ -448,14 +450,22 @@ export function createSimulation(initial = {}) {
   let rejectPending = false;
   let captured = false;
   let released = false;
-  let productStarted = false;
+  let started = false;
+  let hasPickCycle = false;
+  let nextPartId = 2;
   let integral = [...ZERO];
   let graspOffset = null;
 
+  function makeWorkpiece(id, settings = state) {
+    return settings.visionEnabled
+      ? { ...generateWorkpiece(settings.visionSeed, id, settings.visionShape), status: 'incoming', visible: true }
+      : { ...poseObject(objectStart), shape: sortingTrays.cyan.shape, color: 'cyan', id };
+  }
+
   function prepareWorkpiece(cycle, settings = state) {
-    if (!settings.visionEnabled) return { workpiece: { ...poseObject(objectStart), shape: sortingTrays.cyan.shape, color: 'cyan', id: cycle },
-      pickPose: [...objectStart], placePose: [...place], detection: null, cameraFrame: null };
-    const workpiece = generateWorkpiece(settings.visionSeed, cycle, settings.visionShape);
+    const workpiece = makeWorkpiece(cycle, settings);
+    if (!settings.visionEnabled) return { workpiece, pickPose: [...objectStart], placePose: [...place],
+      detection: null, cameraFrame: null };
     const cameraFrame = renderCameraFrame(workpiece);
     const detection = analyzeCameraFrame(cameraFrame);
     // Only measured image features enter the IK planner and tray selection.
@@ -472,24 +482,22 @@ export function createSimulation(initial = {}) {
   }
 
   function adaptiveArmSpeed(baseSpeed) {
-    const waiting = state.pendingProducts ?? 0;
+    const waiting = state.pendingProducts
+      + state.beltItems.filter((item) => item.status === 'incoming' || item.status === 'tracked').length;
     const boost = waiting >= 6 ? 0.25 : waiting >= 3 ? 0.10 : 0;
     return Math.min(MAX_ARM_SPEED, baseSpeed + boost);
   }
 
-  function planProduct(baseSpeed, settings, defective = false) {
+  function planProduct(baseSpeed, settings) {
     const speed = adaptiveArmSpeed(baseSpeed);
-    const result = planWorkpiece(state.beltSpeed, speed, state.q, settings, defective);
-    if (!result.plan && !result.bypass && speed > baseSpeed + EPS) {
-      return { ...planWorkpiece(state.beltSpeed, baseSpeed, state.q, settings), armSpeed: baseSpeed };
+    const result = planIntercept(state.beltSpeed, speed, state.q, settings);
+    if (!result.plan && speed > baseSpeed + EPS) {
+      return { ...planIntercept(state.beltSpeed, baseSpeed, state.q, settings), armSpeed: baseSpeed };
     }
-    return { ...result, armSpeed: result.bypass ? baseSpeed : speed };
+    return { ...result, armSpeed: speed };
   }
 
-  function beginProduct(armSpeed) {
-    if (state.pendingProducts !== null) state.pendingProducts -= 1;
-    productStarted = true;
-    state.batchComplete = false;
+  function setActiveSpeed(armSpeed) {
     if (Math.abs(armSpeed - state.armSpeed) > EPS) {
       state.armSpeed = armSpeed;
       log('recipe', 'Tốc độ gắp của lượt này: ' + Math.round(armSpeed * 100) + '%.');
@@ -498,11 +506,123 @@ export function createSimulation(initial = {}) {
 
   function addProducts(count) {
     if (!Number.isSafeInteger(count) || count <= 0) return false;
-    const pending = (state.pendingProducts ?? 0) + count;
+    const pending = state.pendingProducts + count;
     if (!Number.isSafeInteger(pending)) return false;
+    if (!state.liveFeed) {
+      state.liveFeed = true;
+      nextPartId = started ? state.workpiece.id + 1 : state.workpiece.id;
+      if (!started) {
+        if (state.phase === 'bypass') {
+          state.rejected -= 1;
+          rejectPending = true;
+        }
+        state.camera = null;
+        waitForProducts();
+      }
+    }
     state.pendingProducts = pending;
-    log('feed', 'Đã thêm ' + count + ' sản phẩm vào hàng chờ cấp.');
+    log('feed', 'Đã yêu cầu cấp ' + count + ' sản phẩm.');
+    feedProduct();
+    if (!state.running && !state.fault && (!started || state.batchComplete)) start();
     return true;
+  }
+
+  function isOnBelt(item) {
+    return Boolean(item?.visible && item.status !== 'held' && item.status !== 'placed');
+  }
+
+  function feedProduct() {
+    if (state.pendingProducts === 0) return;
+    const tail = state.beltItems.at(-1);
+    const x = objectStart[0];
+    if ((tail && x - tail.x < FEED_SPACING)
+        || (!captured && isOnBelt(state.object) && x - state.object.x < FEED_SPACING)) return;
+    const item = makeWorkpiece(nextPartId);
+    item.x = x;
+    nextPartId += 1;
+    state.pendingProducts -= 1;
+    state.beltItems.push(item);
+  }
+
+  function scanProduct(item) {
+    const frame = state.visionEnabled ? renderCameraFrame(item) : null;
+    const reading = frame ? analyzeCameraFrame(frame) : item;
+    const accepted = !rejectPending && (!state.visionEnabled || Boolean(reading?.tray));
+    rejectPending = false;
+    item.camera = { ...(reading ?? item), frame, accepted, encoder: state.encoder };
+    item.status = accepted ? 'tracked' : 'rejected';
+    if (!accepted) {
+      state.rejected += 1;
+      log('reject', 'Sản phẩm #' + item.id + ' lỗi sẽ trôi tới đầu ra.', 'warn');
+    }
+    if (state.phase === 'feeding') state.camera = item.camera;
+  }
+
+  function missProduct(item) {
+    item.status = 'missed';
+    state.missed += 1;
+    log('missed', 'Sản phẩm #' + item.id + ' vượt cửa sổ gắp hoặc không có quỹ đạo kịp thời.', 'warn');
+  }
+
+  function advanceProducts(displacement) {
+    for (const item of state.beltItems) {
+      item.x += displacement;
+      if (item.status === 'incoming' && item.x <= cameraScanX) scanProduct(item);
+      if (item.status === 'tracked' && item.x < PICK_EXIT_X) missProduct(item);
+    }
+    // Products are spaced in order of insertion, with the outlet on the −X side.
+    while (state.beltItems[0]?.x < beltOutlet) state.beltItems.shift();
+    feedProduct();
+  }
+
+  function waitForProducts() {
+    plan = null;
+    captured = false;
+    released = false;
+    graspOffset = null;
+    integral = [...ZERO];
+    Object.assign(state, {
+      phase: 'feeding', phaseIndex: -1, time: 0, duration: 0, phaseTimes: [0],
+      object: { status: 'idle', visible: false }, target: null, queueLength: 0, vacuumOn: false,
+      touchTime: null, captureTime: null, releaseTime: null, comparisonMove: null, elbow: null,
+      dq: [...ZERO], ddq: [...ZERO], effort: generalizedEffort(state.q, ZERO, ZERO),
+    });
+    updateTelemetry(resting(state.q));
+  }
+
+  function scheduleProduct() {
+    for (const item of state.beltItems) {
+      if (item.status !== 'tracked') continue;
+      const camera = item.camera;
+      const x = camera.x + beltDirection * (state.encoder - camera.encoder) * ENCODER_PITCH;
+      const pickPose = [x, camera.y, camera.z, camera.yaw];
+      const placePose = state.visionEnabled ? sortingTrays[camera.color].pose : place;
+      const settings = { ...state, pickPose, placePose };
+      const baseSpeed = state.pendingArmSpeed ?? state.baseArmSpeed;
+      let next = planProduct(baseSpeed, settings);
+      if (state.pendingArmSpeed !== null) {
+        if (next.plan) state.baseArmSpeed = baseSpeed;
+        else next = planProduct(state.baseArmSpeed, settings);
+        if (next.plan) state.pendingArmSpeed = null;
+      }
+      if (!next.plan) {
+        state.planning = next.planning;
+        missProduct(item);
+        continue;
+      }
+      const remaining = pendingTime;
+      state.beltItems.splice(state.beltItems.indexOf(item), 1);
+      if (hasPickCycle) state.cycleCount += 1;
+      hasPickCycle = true;
+      state.cycle = state.cycleCount + 1;
+      Object.assign(state, { workpiece: item, pickPose, placePose, detection: camera, cameraFrame: camera.frame });
+      loadPlan(next, true);
+      Object.assign(state, { camera, queueLength: 1 });
+      state.object.status = 'tracked';
+      setActiveSpeed(next.armSpeed);
+      pendingTime = remaining;
+      return;
+    }
   }
 
   function moveHeldObject() {
@@ -573,10 +693,11 @@ export function createSimulation(initial = {}) {
     beltTravel = 0;
     vacuumPending = false;
     rejectPending = false;
-    productStarted = false;
+    started = false;
+    hasPickCycle = false;
     Object.assign(state, { running: false, elapsed: 0, cycle: 1, cycleCount: 0, picked: 0, placed: 0, rejected: 0,
       encoder: 0, beltTravel: 0, armSpeed, baseArmSpeed: armSpeed, pendingArmSpeed: null, fault: null, events: [],
-      pendingProducts: null, batchComplete: false,
+      liveFeed: false, pendingProducts: 0, batchComplete: false, beltItems: [], missed: 0,
       bins: { cyan: 0, orange: 0 }, placedItems: [] });
     loadPlan(next);
     log('ready', next.plan || next.bypass ? 'Mô hình SCARA sẵn sàng vận hành.'
@@ -585,25 +706,20 @@ export function createSimulation(initial = {}) {
   }
 
   function nextCycle() {
-    if (state.pendingProducts === 0) {
-      if (!state.batchComplete) log('batchComplete', 'Đã xử lý hết sản phẩm trong lô.', 'success');
-      state.batchComplete = true;
-      state.running = false;
-      pendingTime = 0;
-      return false;
-    }
     const remaining = pendingTime;
     const specimen = prepareWorkpiece(state.cycle + 1);
     const settings = { ...state, ...specimen };
     const requestedArmSpeed = state.pendingArmSpeed;
-    let next = planProduct(requestedArmSpeed ?? state.baseArmSpeed, settings, rejectPending);
+    let next = planWorkpiece(state.beltSpeed, requestedArmSpeed ?? state.baseArmSpeed, state.q, settings, rejectPending);
+    rejectPending = false;
     if (requestedArmSpeed !== null && !next.bypass) {
       if (next.plan) {
         state.baseArmSpeed = requestedArmSpeed;
+        setActiveSpeed(requestedArmSpeed);
         log('recipe', 'Đã áp dụng tốc độ cánh tay cho chu kỳ mới.');
       } else {
         log('recipe', 'Tốc độ cánh tay đã chọn chưa có quỹ đạo phù hợp từ tư thế hiện tại.', 'warn');
-        next = planProduct(state.baseArmSpeed, settings);
+        next = planIntercept(state.beltSpeed, state.baseArmSpeed, state.q, settings);
       }
       state.pendingArmSpeed = null;
     }
@@ -612,16 +728,11 @@ export function createSimulation(initial = {}) {
     state.cycleCount += 1;
     if (!next.plan && !next.bypass) {
       state.running = false;
-      productStarted = false;
-      state.batchComplete = false;
       loadPlan(next, true);
       log('guard', 'Không có quỹ đạo chu kỳ tiếp theo từ tư thế hiện tại.', 'warn');
       return false;
     }
-    rejectPending = false;
-    loadPlan(next, true, requestedArmSpeed === null && !state.visionEnabled
-      && Math.abs(next.armSpeed - state.armSpeed) <= EPS);
-    beginProduct(next.armSpeed);
+    loadPlan(next, true, requestedArmSpeed === null && !state.visionEnabled);
     pendingTime = remaining;
     log('cycle', 'Cấp một phôi mới vào băng tải.');
     return true;
@@ -629,7 +740,8 @@ export function createSimulation(initial = {}) {
 
   function start() {
     if (state.running || state.fault) return false;
-    if (state.jogging && state.phase !== 'bypass' && !(state.duration > 0 && state.time >= state.duration - EPS)) {
+    if (state.jogging && state.phase !== 'bypass' && state.phase !== 'feeding'
+        && !(state.duration > 0 && state.time >= state.duration - EPS)) {
       const next = planIntercept(state.beltSpeed, state.armSpeed, state.q, state);
       if (!next.plan) {
         state.planning = next.planning;
@@ -639,18 +751,14 @@ export function createSimulation(initial = {}) {
       }
       loadPlan(next);
     }
-    if ((!plan && state.phase !== 'bypass') || (state.time >= state.duration - EPS && !nextCycle())) return false;
-    if (!productStarted) {
-      let armSpeed = state.armSpeed;
-      if (plan && adaptiveArmSpeed(state.baseArmSpeed) > state.baseArmSpeed + EPS) {
-        const next = planProduct(state.baseArmSpeed, state);
-        if (next.plan) {
-          loadPlan(next, true);
-          armSpeed = next.armSpeed;
-        }
-      }
-      beginProduct(armSpeed);
+    if (!state.liveFeed) {
+      if ((!plan && state.phase !== 'bypass') || (state.time >= state.duration - EPS && !nextCycle())) return false;
+      hasPickCycle = true;
+    } else if (state.batchComplete && state.beltItems.length === 0 && state.pendingProducts === 0) {
+      return false;
     }
+    started = true;
+    state.batchComplete = false;
     state.jogging = false;
     state.running = true;
     if (state.phase === 'ready') {
@@ -715,8 +823,8 @@ export function createSimulation(initial = {}) {
       return;
     }
     if ((captured && released) || object.status === 'placed') return;
-    const source = state.visionEnabled
-      ? [state.workpiece.x, state.workpiece.y, state.workpiece.z, state.workpiece.yaw] : objectStart;
+    const { x: startX, y: startY, z: startZ, yaw: startYaw } = state.workpiece;
+    const source = [startX, startY, startZ, startYaw];
     const [x, y, z, yaw] = conveyorPose(state.beltSpeed, state.time, source);
     if (state.phase === 'bypass') {
       Object.assign(object, { x, visible: state.time < state.duration - EPS });
@@ -800,9 +908,23 @@ export function createSimulation(initial = {}) {
     if (!state.running || !Number.isFinite(dt) || dt <= 0) return state;
     pendingTime += Math.min(dt, 0.25);
     while (state.running && pendingTime >= MAX_STEP - EPS) {
-      if (state.time >= state.duration - EPS && !nextCycle()) break;
-      const nextEdge = plan?.edges.find((time) => time > state.time + EPS) ?? state.duration;
-      const scanTime = !state.visionEnabled && !state.camera
+      if (state.liveFeed) {
+        if (state.phase !== 'feeding' && state.time >= state.duration - EPS) waitForProducts();
+        if (state.phase === 'feeding') {
+          if (!state.beltItems.length && state.pendingProducts === 0) {
+            state.batchComplete = true;
+            state.running = false;
+            state.armSpeed = state.baseArmSpeed;
+            pendingTime = 0;
+            log('batchComplete', 'Băng tải đã hết sản phẩm.', 'success');
+            break;
+          }
+          scheduleProduct();
+        }
+      } else if (state.time >= state.duration - EPS && !nextCycle()) break;
+      const nextEdge = plan?.edges.find((time) => time > state.time + EPS)
+        ?? (state.phase === 'feeding' ? Infinity : state.duration);
+      const scanTime = !state.visionEnabled && !state.camera && state.phase !== 'feeding'
         ? conveyorArrival(objectStart[0], cameraScanX, state.beltSpeed) : Infinity;
       const untilScan = scanTime > state.time + EPS ? scanTime - state.time : Infinity;
       const h = Math.min(MAX_STEP, nextEdge - state.time, untilScan);
@@ -820,7 +942,7 @@ export function createSimulation(initial = {}) {
           break;
         }
       }
-      state.time += h;
+      if (state.phase !== 'feeding') state.time += h;
       state.elapsed += h;
       beltTravel += beltDirection * state.beltSpeed * h;
       state.beltTravel = beltTravel;
@@ -828,11 +950,12 @@ export function createSimulation(initial = {}) {
       pendingTime -= h;
       const nextRef = plan ? samplePlan(plan, state.time) : null;
       if (nextRef) updateTelemetry(nextRef);
-      updateObject();
+      if (state.phase !== 'feeding') updateObject();
       if (nextRef) updateEvents(nextRef);
-      else if (!state.object.visible) {
+      else if (state.phase === 'bypass' && !state.object.visible) {
         log('bypassExit', 'Sản phẩm lỗi đã đi hết băng tải.');
       }
+      if (state.liveFeed) advanceProducts(beltDirection * state.beltSpeed * h);
     }
     return state;
   }
@@ -844,11 +967,13 @@ export function createSimulation(initial = {}) {
       return true;
     }
     if (state.pendingArmSpeed !== null && Math.abs(armSpeed - state.pendingArmSpeed) <= EPS) return true;
-    const end = state.phase === 'bypass' ? state.q : inverseKinematics(home, state.q, state.elbow);
-    if (!end) return false;
-    const specimen = prepareWorkpiece(state.cycle + 1);
-    const preview = planWorkpiece(state.beltSpeed, armSpeed, end, { ...state, ...specimen });
-    if (!preview.plan && !preview.bypass) return false;
+    if (!state.liveFeed) {
+      const end = state.phase === 'bypass' ? state.q : inverseKinematics(home, state.q, state.elbow);
+      if (!end) return false;
+      const specimen = prepareWorkpiece(state.cycle + 1);
+      const preview = planWorkpiece(state.beltSpeed, armSpeed, end, { ...state, ...specimen });
+      if (!preview.plan && !preview.bypass) return false;
+    }
     state.pendingArmSpeed = armSpeed;
     log('recipe', 'Tốc độ cánh tay đã chọn sẽ áp dụng từ chu kỳ kế tiếp.');
     return true;
@@ -859,7 +984,7 @@ export function createSimulation(initial = {}) {
     const armSpeed = Number(options.armSpeed ?? state.baseArmSpeed);
     if (!Number.isFinite(armSpeed) || armSpeed < MIN_ARM_SPEED - EPS || armSpeed > MAX_ARM_SPEED + EPS) return false;
     const changesArmSpeed = Object.hasOwn(options, 'armSpeed');
-    if (state.running || (state.time > EPS && changesArmSpeed)) {
+    if (state.liveFeed || state.running || (state.time > EPS && changesArmSpeed)) {
       if (!changesArmSpeed || Object.keys(options).length !== 1 || state.fault) return false;
       return queueArmSpeed(armSpeed);
     }
@@ -919,7 +1044,13 @@ export function createSimulation(initial = {}) {
     const kind = names[request] ?? request;
     if (kind === 'reject') {
       if (!captured && ['incoming', 'tracked'].includes(state.object.status)) {
-        bypassObject();
+        if (state.liveFeed) {
+          rejectObject('Vật đang nhắm tới bị đánh dấu lỗi và tiếp tục đi trên băng tải.');
+          state.beltItems.push(state.object);
+          state.beltItems.sort((a, b) => a.x - b.x);
+          if (state.camera) state.camera.accepted = false;
+          waitForProducts();
+        } else bypassObject();
       } else {
         rejectPending = true;
         log('rejectPending', 'Camera sẽ đánh dấu sản phẩm lỗi ở lượt kiểm tra tiếp theo.', 'warn');
@@ -951,7 +1082,7 @@ export function createSimulation(initial = {}) {
   }
 
   function jog(axis, delta) {
-    if (state.running || state.fault || state.vacuumOn || !Number.isInteger(axis)
+    if (state.running || state.fault || state.vacuumOn || (state.liveFeed && state.phase !== 'feeding') || !Number.isInteger(axis)
         || axis < 0 || axis > 3 || !Number.isFinite(delta) || !delta) return false;
     const q = state.q.map((value, i) => i === axis ? value + delta : value);
     if (!inside(q)) {
@@ -990,7 +1121,7 @@ export function createSimulation(initial = {}) {
     state.effort = [...ZERO];
     state.jogging = true;
     updateTelemetry(resting(state.q));
-    if (state.planning.selected === null && state.phase !== 'bypass') {
+    if (state.planning.selected === null && !state.liveFeed && state.phase !== 'bypass') {
       const preview = planIntercept(state.beltSpeed, state.armSpeed, state.q, state);
       state.planning = preview.planning;
       state.comparisonMove = preview.plan?.comparisonMove ?? null;
