@@ -51,6 +51,7 @@ const { H0, L1, L2, L4, lower, upper, objectStart, place, home, beltInlet, beltO
 const PICK_ENTRY_X = 0.39;
 const PICK_EXIT_X = 0.16;
 const FEED_SPACING = 0.060;
+const BUFFER_CAPACITY = 1 + Math.floor((cameraScanX - BUFFER_X) / FEED_SPACING);
 const NO_PICK_PLANNING = { selected: null, candidates: [] };
 const VELOCITY_LIMIT = [2.5, 3, 0.4, 3.5];
 const ACCELERATION_LIMIT = [12, 15, 4, 18];
@@ -522,6 +523,12 @@ export function createSimulation(initial = {}) {
     visionShape: 'mixed', bins: { cyan: 0, orange: 0 }, placedItems: [], placementError: null,
     get pendingVacuum() { return vacuumPending; },
     get onBeltCount() { return this.beltItems.length + Number(!captured && isOnBelt(this.object)); },
+    get bufferCongested() {
+      if (this.feedMode !== 'buffered' || this.pendingProducts === 0) return false;
+      const queued = this.beltItems.filter(({ status, x }) => status === 'tracked' && x >= BUFFER_X - EPS && x <= cameraScanX + EPS);
+      return queued.length === BUFFER_CAPACITY
+        && queued.every(({ x }, index) => Math.abs(x - (BUFFER_X + index * FEED_SPACING)) <= EPS);
+    },
   };
   let plan;
   let beltTravel = 0;

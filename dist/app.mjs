@@ -1,4 +1,4 @@
-import { createSimulation, FAST_CYCLE_TIME } from './simulation.mjs?v=dual-cycle';
+import { createSimulation, FAST_CYCLE_TIME } from './simulation.mjs?v=buffer-congestion';
 import { createTelemetry } from './telemetry.mjs';
 import { workspaceBounds } from './workspace.mjs';
 import { createPlanningPanel } from './planning-panel.mjs';
@@ -18,6 +18,7 @@ const armSpeedHelp = $('arm-speed-help');
 const productCount = $('product-count');
 const feedMode = $('feed-mode');
 const bufferFocus = $('buffer-focus');
+const bufferDemo = $('buffer-demo');
 const bufferPrev = $('buffer-prev');
 const bufferNext = $('buffer-next');
 const bufferPageSize = 24;
@@ -55,9 +56,11 @@ const objectNames = {
   placed: 'Đã đặt vào khay', rejected: 'Sản phẩm lỗi',
 };
 const jointLegend = $('trace-legend').innerHTML;
+const showCongestionDemo = new URLSearchParams(location.search).get('demo') === 'un-tac';
 let lastEvent = null;
 let scene = null;
-let selectedView = location.hash === '#buffer' ? 'buffer' : 'overview';
+let selectedView = location.hash === '#buffer' || showCongestionDemo ? 'buffer' : 'overview';
+let pauseAtCongestion = false;
 let bufferPage = 0;
 let lastBufferView = '';
 let workspaceVisible = false;
@@ -69,18 +72,19 @@ function write(element, value) {
   if (element.textContent !== value) element.textContent = value;
 }
 
-function renderBufferQueue(onBelt) {
+function renderBufferQueue(onBelt, congested) {
   const awaitingFeed = state.pendingProducts;
   const waiting = onBelt + awaitingFeed;
   const pages = Math.max(1, Math.ceil(waiting / bufferPageSize));
   bufferPage = Math.min(bufferPage, pages - 1);
-  const view = [onBelt, awaitingFeed, bufferPage].join(',');
+  const view = [onBelt, awaitingFeed, bufferPage, congested].join(',');
   if (view === lastBufferView) return;
   lastBufferView = view;
 
   write($('buffer-count'), format(waiting) + ' vật chờ gắp');
+  const beltLabel = congested ? ' trên băng (ô đỏ) · ' : ' trên băng (ô vàng) · ';
   write($('buffer-queue-detail'), waiting > 0
-    ? format(onBelt) + ' trên băng (ô vàng) · ' + format(awaitingFeed) + ' chờ cấp vào băng'
+    ? format(onBelt) + beltLabel + format(awaitingFeed) + ' chờ cấp vào băng'
     : 'Chưa có vật. Bấm Thêm sản phẩm để xếp hàng.');
   const offset = bufferPage * bufferPageSize;
   const slots = Array.from({ length: Math.min(bufferPageSize, waiting - offset) }, (_, index) => {
@@ -168,6 +172,12 @@ function renderUI() {
   feedMode.value = state.feedMode;
   const buffered = state.feedMode === 'buffered';
   $('buffer-guide').hidden = !buffered;
+  const congested = state.bufferCongested;
+  $('buffer-guide').dataset.congested = String(congested);
+  bufferDemo.disabled = alarm || pauseAtCongestion;
+  write($('buffer-condition'), congested ? 'ÙN TẮC VÙNG ĐỆM · Hàng chờ đã đầy.'
+    : pauseAtCongestion ? 'Đang cấp 12 vật để tạo cảnh ùn tắc.'
+      : 'Vật chờ trước vạch nhả. Robot xong lượt gắp mới nhả vật đầu hàng.');
   write($('feed-status'), !state.liveFeed ? 'Bấm Thêm sản phẩm để cấp vật.'
     : format(state.onBeltCount) + ' trên băng · ' + format(state.pendingProducts) + ' chờ cấp');
   const cycleInfo = state.lastCycleDuration !== null
@@ -214,7 +224,7 @@ function renderUI() {
   write($('queue-count'), format(state.queueLength + tracked));
   if (buffered) {
     const incoming = state.beltItems.filter((item) => item.status === 'incoming').length;
-    renderBufferQueue(tracked + incoming);
+    renderBufferQueue(tracked + incoming, congested);
   }
   write($('missed-count'), format(state.missed));
   write($('reject-count'), format(state.rejected));
@@ -247,6 +257,7 @@ function refresh() {
 
 function toggleRun() {
   notice = '';
+  pauseAtCongestion = false;
   if (state.running) sim.pause();
   else if (!state.liveFeed && state.elapsed === 0) {
     if (productCount.reportValidity()) addProducts();
@@ -268,9 +279,25 @@ $('feed-form').addEventListener('submit', (event) => {
 bufferPrev.addEventListener('click', () => { bufferPage -= 1; renderUI(); });
 bufferNext.addEventListener('click', () => { bufferPage += 1; renderUI(); });
 
+function startCongestionDemo() {
+  if (state.feedMode !== 'buffered' || state.fault || pauseAtCongestion) return;
+  if (!sim.addProducts(12)) {
+    notice = 'Không thể thêm lô thử vào hàng chờ hiện tại.';
+    refresh();
+    return;
+  }
+  if (!state.running) sim.start();
+  pauseAtCongestion = state.running;
+  notice = '';
+  chooseView('buffer');
+  refresh();
+}
+bufferDemo.addEventListener('click', startCongestionDemo);
+
 $('reset').addEventListener('click', () => {
   if (!sim.reset()) return;
   bufferPage = 0;
+  pauseAtCongestion = false;
   notice = '';
   lastFrame = null;
   telemetry.clear();
@@ -400,7 +427,7 @@ $('download-trace').addEventListener('click', () => telemetry.download());
 
 async function loadView() {
   try {
-    const { createScene } = await import('./scene.mjs?v=buffer-queue');
+    const { createScene } = await import('./scene.mjs?v=buffer-congestion');
     scene = createScene($('scene-canvas'));
     setWorkspaceVisible(workspaceVisible);
     chooseView(selectedView);
@@ -422,6 +449,12 @@ function animate(now) {
   lastFrame = now;
   if (state.running && dt > 0) {
     sim.tick(dt);
+    if (pauseAtCongestion && state.bufferCongested && state.object.status === 'held') {
+      sim.pause();
+      pauseAtCongestion = false;
+      notice = 'Đã tạm dừng ở cảnh ùn tắc. Bấm Chạy tiếp để quan sát lần nhả tiếp theo.';
+      $('buffer-guide').scrollIntoView({ block: 'start' });
+    } else if (pauseAtCongestion && !state.running) pauseAtCongestion = false;
     telemetry.push(state);
     if (state.elapsed > .08) $('download-trace').disabled = false;
     draw();
@@ -455,4 +488,5 @@ if (location.hash === '#workspace') {
 }
 if (location.hash === '#planning') requestAnimationFrame(openPlanner);
 loadView();
+if (showCongestionDemo) startCongestionDemo();
 requestAnimationFrame(animate);

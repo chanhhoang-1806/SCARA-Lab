@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 import { createWorkspaceOverlay } from './workspace-overlay.mjs';
 import { partOutline, sortingTrays } from './vision.mjs';
-import { ENCODER_PITCH, geometry } from './simulation.mjs?v=dual-cycle';
+import { ENCODER_PITCH, geometry } from './simulation.mjs?v=buffer-congestion';
 
 const TAU = Math.PI * 2;
 const INITIAL_Q = [-1.139, 1.643, 0.030, 0.504];
@@ -323,7 +323,13 @@ function makeBufferMarker(scene) {
   }
   const releaseStripe = new THREE.MeshBasicMaterial({ color: 0xffe9b0, toneMapped: false });
   block(marker, releaseStripe, 0.008, 0.0008, width, bufferX, 0.0005, 0, false);
-  return marker;
+  return (visible, congested) => {
+    marker.visible = visible;
+    fill.color.setHex(congested ? 0xd52b38 : color);
+    fill.opacity = congested ? 0.68 : 0.43;
+    edge.color.setHex(congested ? 0xff7373 : color);
+    releaseStripe.color.setHex(congested ? 0xff9292 : 0xffe9b0);
+  };
 }
 
 function makeVision(scene, m) {
@@ -527,7 +533,7 @@ export function createScene(canvas) {
   makePlatform(scene, materials);
   const robot = makeRobot(scene, materials);
   const belt = makeBelt(scene, materials);
-  const bufferMarker = makeBufferMarker(scene);
+  const updateBufferMarker = makeBufferMarker(scene);
   const beam = makeVision(scene, materials);
   const outputs = makeOutput(scene, materials);
   const beacon = makeBeacon(scene, materials);
@@ -588,7 +594,7 @@ export function createScene(canvas) {
 
   function update(state = {}) {
     updateObstaclePosts(state.obstacles);
-    bufferMarker.visible = state.feedMode === 'buffered';
+    updateBufferMarker(state.feedMode === 'buffered', state.bufferCongested);
     const q = state.q || INITIAL_Q;
     robot.head.rotation.y = q[0];
     robot.elbow.rotation.y = q[1];

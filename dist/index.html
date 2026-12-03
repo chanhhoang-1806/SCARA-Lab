@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#142332">
   <title>SCARA Lab · Dây chuyền gắp trên băng tải</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=buffer-queue">
+  <link rel="stylesheet" href="styles.css?v=buffer-congestion">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -48,7 +48,7 @@
       <section class="buffer-guide" id="buffer-guide" aria-labelledby="buffer-title">
         <div class="buffer-guide-copy">
           <h2 id="buffer-title">Vùng đệm băng tải</h2>
-          <p>Đoạn băng màu vàng giữ vật đạt trước vạch nhả. Robot xong lượt gắp mới nhả vật đầu hàng.</p>
+          <p id="buffer-condition" role="status">Vật chờ trước vạch nhả. Robot xong lượt gắp mới nhả vật đầu hàng.</p>
         </div>
         <div class="buffer-flow" role="img" aria-label="Camera nhận dạng tại X bằng 530 mm. Vật đi theo chiều âm X qua đoạn chờ dài 145 mm, đến vạch nhả tại X bằng 385 mm rồi vào vùng gắp.">
           <span class="buffer-step">Camera <small>530 mm</small></span><span aria-hidden="true">←</span>
@@ -58,7 +58,10 @@
         </div>
         <div class="buffer-actions">
           <output id="buffer-count">0 vật chờ gắp</output>
-          <button type="button" class="button secondary" id="buffer-focus" data-view="buffer" aria-pressed="false" aria-controls="view-stage"><svg aria-hidden="true"><use href="#i-top"/></svg>Xem cận cảnh</button>
+          <div class="buffer-buttons">
+            <button type="button" class="button secondary" id="buffer-focus" data-view="buffer" aria-pressed="false" aria-controls="view-stage"><svg aria-hidden="true"><use href="#i-top"/></svg>Xem cận cảnh</button>
+            <button type="button" class="button danger" id="buffer-demo" title="Cấp 12 vật rồi tạm dừng khi vùng đệm đầy"><svg aria-hidden="true"><use href="#i-play"/></svg>Thử ùn tắc</button>
+          </div>
         </div>
         <div class="buffer-queue">
           <div class="buffer-queue-head">
@@ -312,6 +315,6 @@
     </section>
     <footer class="footer"><span>SCARA LAB <span>·</span> Đồ án EE3065</span><span>Đơn vị hiển thị mm, độ và giây · Mô phỏng học tập</span></footer>
   </main>
-  <script type="module" src="app.mjs?v=buffer-queue"></script>
+  <script type="module" src="app.mjs?v=buffer-congestion"></script>
 </body>
 </html>
