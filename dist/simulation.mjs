@@ -431,9 +431,10 @@ const faultMessages = {
 
 export function createSimulation(initial = {}) {
   const state = {
-    beltSpeed: NORMAL_SPEED, armSpeed: 1, pendingArmSpeed: null, mode: 'ctc', payload: 1.5, guardEnabled: true,
+    beltSpeed: NORMAL_SPEED, armSpeed: 1, baseArmSpeed: 1, pendingArmSpeed: null, mode: 'ctc', payload: 1.5, guardEnabled: true,
     obstaclePreset: 'none', obstacles: obstaclePresets.none, objective: 'travel', profile: 'quintic',
     running: false, time: 0, elapsed: 0, cycle: 1, cycleCount: 0,
+    pendingProducts: null, batchComplete: false,
     picked: 0, placed: 0, rejected: 0, encoder: 0, beltTravel: 0, events: [],
     fault: null, jogging: false,
     visionEnabled: initial.visionEnabled === true, visionSeed: (initial.visionSeed ?? 137) >>> 0,
@@ -447,6 +448,7 @@ export function createSimulation(initial = {}) {
   let rejectPending = false;
   let captured = false;
   let released = false;
+  let productStarted = false;
   let integral = [...ZERO];
   let graspOffset = null;
 
@@ -467,6 +469,40 @@ export function createSimulation(initial = {}) {
       return { bypass: true, plan: null, planning: NO_PICK_PLANNING };
     }
     return planIntercept(speed, armSpeed, start, settings);
+  }
+
+  function adaptiveArmSpeed(baseSpeed) {
+    const waiting = state.pendingProducts ?? 0;
+    const boost = waiting >= 6 ? 0.25 : waiting >= 3 ? 0.10 : 0;
+    return Math.min(MAX_ARM_SPEED, baseSpeed + boost);
+  }
+
+  function planProduct(baseSpeed, settings, defective = false) {
+    const speed = adaptiveArmSpeed(baseSpeed);
+    const result = planWorkpiece(state.beltSpeed, speed, state.q, settings, defective);
+    if (!result.plan && !result.bypass && speed > baseSpeed + EPS) {
+      return { ...planWorkpiece(state.beltSpeed, baseSpeed, state.q, settings), armSpeed: baseSpeed };
+    }
+    return { ...result, armSpeed: result.bypass ? baseSpeed : speed };
+  }
+
+  function beginProduct(armSpeed) {
+    if (state.pendingProducts !== null) state.pendingProducts -= 1;
+    productStarted = true;
+    state.batchComplete = false;
+    if (Math.abs(armSpeed - state.armSpeed) > EPS) {
+      state.armSpeed = armSpeed;
+      log('recipe', 'Tốc độ gắp của lượt này: ' + Math.round(armSpeed * 100) + '%.');
+    }
+  }
+
+  function addProducts(count) {
+    if (!Number.isSafeInteger(count) || count <= 0) return false;
+    const pending = (state.pendingProducts ?? 0) + count;
+    if (!Number.isSafeInteger(pending)) return false;
+    state.pendingProducts = pending;
+    log('feed', 'Đã thêm ' + count + ' sản phẩm vào hàng chờ cấp.');
+    return true;
   }
 
   function moveHeldObject() {
@@ -531,14 +567,16 @@ export function createSimulation(initial = {}) {
   }
 
   function reset() {
-    const armSpeed = state.pendingArmSpeed ?? state.armSpeed;
+    const armSpeed = state.pendingArmSpeed ?? state.baseArmSpeed;
     Object.assign(state, prepareWorkpiece(1));
     const next = planWorkpiece(state.beltSpeed, armSpeed, null, state);
     beltTravel = 0;
     vacuumPending = false;
     rejectPending = false;
+    productStarted = false;
     Object.assign(state, { running: false, elapsed: 0, cycle: 1, cycleCount: 0, picked: 0, placed: 0, rejected: 0,
-      encoder: 0, beltTravel: 0, armSpeed, pendingArmSpeed: null, fault: null, events: [],
+      encoder: 0, beltTravel: 0, armSpeed, baseArmSpeed: armSpeed, pendingArmSpeed: null, fault: null, events: [],
+      pendingProducts: null, batchComplete: false,
       bins: { cyan: 0, orange: 0 }, placedItems: [] });
     loadPlan(next);
     log('ready', next.plan || next.bypass ? 'Mô hình SCARA sẵn sàng vận hành.'
@@ -547,30 +585,43 @@ export function createSimulation(initial = {}) {
   }
 
   function nextCycle() {
+    if (state.pendingProducts === 0) {
+      if (!state.batchComplete) log('batchComplete', 'Đã xử lý hết sản phẩm trong lô.', 'success');
+      state.batchComplete = true;
+      state.running = false;
+      pendingTime = 0;
+      return false;
+    }
     const remaining = pendingTime;
-    Object.assign(state, prepareWorkpiece(state.cycle + 1));
+    const specimen = prepareWorkpiece(state.cycle + 1);
+    const settings = { ...state, ...specimen };
     const requestedArmSpeed = state.pendingArmSpeed;
-    let next = planWorkpiece(state.beltSpeed, requestedArmSpeed ?? state.armSpeed, state.q, state, rejectPending);
-    rejectPending = false;
+    let next = planProduct(requestedArmSpeed ?? state.baseArmSpeed, settings, rejectPending);
     if (requestedArmSpeed !== null && !next.bypass) {
       if (next.plan) {
-        state.armSpeed = requestedArmSpeed;
+        state.baseArmSpeed = requestedArmSpeed;
         log('recipe', 'Đã áp dụng tốc độ cánh tay cho chu kỳ mới.');
       } else {
         log('recipe', 'Tốc độ cánh tay đã chọn chưa có quỹ đạo phù hợp từ tư thế hiện tại.', 'warn');
-        next = planIntercept(state.beltSpeed, state.armSpeed, state.q, state);
+        next = planProduct(state.baseArmSpeed, settings);
       }
       state.pendingArmSpeed = null;
     }
+    Object.assign(state, specimen);
+    state.cycle += 1;
+    state.cycleCount += 1;
     if (!next.plan && !next.bypass) {
       state.running = false;
+      productStarted = false;
+      state.batchComplete = false;
       loadPlan(next, true);
       log('guard', 'Không có quỹ đạo chu kỳ tiếp theo từ tư thế hiện tại.', 'warn');
       return false;
     }
-    state.cycle += 1;
-    state.cycleCount += 1;
-    loadPlan(next, true, requestedArmSpeed === null && !state.visionEnabled);
+    rejectPending = false;
+    loadPlan(next, true, requestedArmSpeed === null && !state.visionEnabled
+      && Math.abs(next.armSpeed - state.armSpeed) <= EPS);
+    beginProduct(next.armSpeed);
     pendingTime = remaining;
     log('cycle', 'Cấp một phôi mới vào băng tải.');
     return true;
@@ -578,7 +629,7 @@ export function createSimulation(initial = {}) {
 
   function start() {
     if (state.running || state.fault) return false;
-    if (state.jogging && state.phase !== 'bypass') {
+    if (state.jogging && state.phase !== 'bypass' && !(state.duration > 0 && state.time >= state.duration - EPS)) {
       const next = planIntercept(state.beltSpeed, state.armSpeed, state.q, state);
       if (!next.plan) {
         state.planning = next.planning;
@@ -589,6 +640,17 @@ export function createSimulation(initial = {}) {
       loadPlan(next);
     }
     if ((!plan && state.phase !== 'bypass') || (state.time >= state.duration - EPS && !nextCycle())) return false;
+    if (!productStarted) {
+      let armSpeed = state.armSpeed;
+      if (plan && adaptiveArmSpeed(state.baseArmSpeed) > state.baseArmSpeed + EPS) {
+        const next = planProduct(state.baseArmSpeed, state);
+        if (next.plan) {
+          loadPlan(next, true);
+          armSpeed = next.armSpeed;
+        }
+      }
+      beginProduct(armSpeed);
+    }
     state.jogging = false;
     state.running = true;
     if (state.phase === 'ready') {
@@ -776,7 +838,7 @@ export function createSimulation(initial = {}) {
   }
 
   function queueArmSpeed(armSpeed) {
-    if (Math.abs(armSpeed - state.armSpeed) <= EPS) {
+    if (Math.abs(armSpeed - state.baseArmSpeed) <= EPS) {
       if (state.pendingArmSpeed !== null) log('recipe', 'Đã hủy thay đổi tốc độ cánh tay.');
       state.pendingArmSpeed = null;
       return true;
@@ -794,7 +856,7 @@ export function createSimulation(initial = {}) {
 
   function configure(options = {}) {
     if (!options || typeof options !== 'object') return false;
-    const armSpeed = Number(options.armSpeed ?? state.armSpeed);
+    const armSpeed = Number(options.armSpeed ?? state.baseArmSpeed);
     if (!Number.isFinite(armSpeed) || armSpeed < MIN_ARM_SPEED - EPS || armSpeed > MAX_ARM_SPEED + EPS) return false;
     const changesArmSpeed = Object.hasOwn(options, 'armSpeed');
     if (state.running || (state.time > EPS && changesArmSpeed)) {
@@ -817,7 +879,7 @@ export function createSimulation(initial = {}) {
         || !Number.isInteger(visionSeed) || visionSeed < 0 || visionSeed > 0xffffffff
         || !['mixed', 'rectangle', 'l'].includes(visionShape)
         || (options.guardEnabled !== undefined && typeof options.guardEnabled !== 'boolean')) return false;
-    const differsArmSpeed = Math.abs(armSpeed - state.armSpeed) > EPS;
+    const differsArmSpeed = Math.abs(armSpeed - state.baseArmSpeed) > EPS;
     const differsPlanner = obstaclePreset !== state.obstaclePreset || objective !== state.objective
       || profile !== state.profile || visionEnabled !== state.visionEnabled || visionSeed !== state.visionSeed
       || visionShape !== state.visionShape;
@@ -836,6 +898,7 @@ export function createSimulation(initial = {}) {
       Object.assign(state, specimen, { visionEnabled, visionSeed, visionShape });
       state.beltSpeed = speed;
       state.armSpeed = armSpeed;
+      state.baseArmSpeed = armSpeed;
       state.obstaclePreset = obstaclePreset;
       state.obstacles = obstacles;
       state.objective = objective;
@@ -936,5 +999,5 @@ export function createSimulation(initial = {}) {
   }
 
   reset();
-  return { state, tick, start, pause, reset, configure, inject, clearFault, jog };
+  return { state, tick, start, pause, reset, configure, addProducts, inject, clearFault, jog };
 }

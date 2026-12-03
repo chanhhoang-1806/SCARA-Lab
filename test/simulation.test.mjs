@@ -159,6 +159,67 @@ test('arm speed edits during an active cycle only take effect in the next cycle'
   assert.equal(state.placed, 2);
 });
 
+test('a finite product batch accelerates with backlog and stops after the requested quantity', () => {
+  const sim = createSimulation({ visionEnabled: true, visionSeed: 3 });
+  const { state } = sim;
+  assert.ok(sim.configure({ obstaclePreset: 'two' }));
+  const normalDuration = state.duration;
+  for (const invalid of [0, -1, 1.5, Infinity, '6']) assert.equal(sim.addProducts(invalid), false);
+  assert.ok(sim.addProducts(7));
+  assert.equal(state.pendingProducts, 7);
+  assert.ok(sim.start());
+  assert.equal(state.pendingProducts, 6);
+  assert.ok(state.duration < normalDuration);
+  const speeds = [];
+  for (let step = 0; step < 5500 && state.running; step += 1) {
+    if (speeds.length < state.cycle) speeds.push(state.armSpeed);
+    close(state.beltSpeed, 0.09);
+    if (state.phase === 'tracking') close(state.captureTime - state.touchTime, 0.30);
+    sim.tick(.01);
+  }
+  assert.deepEqual(speeds, [1.25, 1.25, 1.1, 1.1, 1.1, 1, 1]);
+  assert.equal(state.pendingProducts, 0);
+  assert.equal(state.batchComplete, true);
+  assert.equal(state.running, false);
+  assert.equal(state.fault, null);
+  assert.equal(state.placed, 7);
+  assert.equal(state.bins.cyan + state.bins.orange, 7);
+  assert.equal(sim.start(), false);
+  assert.ok(sim.addProducts(1));
+  assert.ok(sim.start());
+  advance(sim, state.duration + .04);
+  assert.equal(state.placed, 8);
+  assert.equal(state.batchComplete, true);
+  assert.ok(sim.reset());
+  assert.equal(state.pendingProducts, null);
+});
+
+test('adding products while running queues the next pieces without speeding up the current pick', () => {
+  const sim = createSimulation();
+  const { state } = sim;
+  assert.ok(sim.start());
+  advance(sim, .2);
+  const originalDuration = state.duration;
+  assert.ok(sim.addProducts(3));
+  assert.ok(sim.addProducts(3));
+  assert.equal(state.pendingProducts, 6);
+  close(state.armSpeed, 1);
+  close(state.duration, originalDuration);
+  assert.ok(sim.pause());
+  assert.ok(sim.start());
+  assert.equal(state.pendingProducts, 6);
+  assert.ok(sim.inject('reject'));
+  advance(sim, state.duration - state.time + .04);
+  assert.equal(state.rejected, 1);
+  assert.equal(state.cycle, 2);
+  assert.equal(state.pendingProducts, 5);
+  close(state.armSpeed, 1.25);
+  advance(sim, 50);
+  assert.equal(state.placed, 6);
+  assert.equal(state.rejected, 1);
+  assert.equal(state.batchComplete, true);
+});
+
 test('emergency stop freezes the encoder and robot until reset and restart', () => {
   const sim = createSimulation();
   const { state } = sim;

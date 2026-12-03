@@ -31,6 +31,7 @@ Có thể chạy từ terminal bằng `python serve.py`. Để yêu cầu một 
 | Muốn trình diễn | Thao tác | Dấu hiệu cần quan sát |
 |---|---|---|
 | Gắp khi băng tải đang chạy | Chọn **Vận hành → Chạy tự động** | Vật tiếp tục dịch chuyển trong pha **Đồng tốc**. Đầu gắp đi cùng vật trước khi nâng. |
+| Thử lô sản phẩm và tự tăng tốc | Nhập số lượng, bấm **Thêm sản phẩm**, rồi chạy tự động | Số sản phẩm chờ cấp giảm sau mỗi lần cấp. Tốc độ gắp tăng khi hàng chờ dài và trở về tốc độ cơ sở khi gần hết lô. |
 | Phân loại hai sản phẩm | Chọn **Hỗn hợp hai loại** tại mục **Vật gắp** | Chữ L xanh vào A, chữ nhật cam vào B. Hai bộ đếm tăng riêng. |
 | Căn hướng bằng q4 | Chọn **Chữ L xanh · Khay A** hoặc **Chữ nhật cam · Khay B** | Xem góc vật trên ảnh, hướng đầu gắp và sai số góc khi thả. **Đổi lô vật** để thử góc khác. |
 | Kiểm tra vùng làm việc | Bật **Vùng làm việc** hoặc chọn góc nhìn **Từ trên** | Thấy lỗ quanh đế, biên xa và phần vùng khuyết phía sau. |
@@ -139,7 +140,11 @@ Khi camera phát hiện sản phẩm lỗi, hệ thống loại vật khỏi hà
 
 Cảnh 3D đánh dấu đường viền riêng trên mỗi khay và hiển thị vật vừa đặt gần nhất của khay đó.
 
-Băng tải mặc định chạy **0,09 m/s** theo −X. Có thể chỉnh tốc độ từ **0,05 đến 0,14 m/s** ở trạng thái sẵn sàng. Tốc độ cánh tay **80–125%** điều chỉnh lập quỹ đạo của robot. Nếu đổi khi đang chạy, giá trị mới áp dụng từ lượt kế tiếp. Vận tốc băng và thời gian bám 0,30 s vẫn theo thông số riêng. Trong chế độ **gắp cơ bản**, cấu hình danh định có các mốc chạm **2,69 s**, xác nhận gắp **2,99 s** và nhả **5,60 s**. Khi bật nhận dạng, các mốc thay đổi theo vị trí, hướng và khay đích.
+Băng tải mặc định chạy **0,09 m/s** theo −X. Có thể chỉnh tốc độ từ **0,05 đến 0,14 m/s** ở trạng thái sẵn sàng. Tốc độ cánh tay cơ sở **80–125%** điều chỉnh lập quỹ đạo của robot. Nếu đổi khi đang chạy, giá trị mới áp dụng từ lượt kế tiếp. Vận tốc băng và thời gian bám 0,30 s vẫn theo thông số riêng. Trong chế độ **gắp cơ bản**, cấu hình danh định có các mốc chạm **2,69 s**, xác nhận gắp **2,99 s** và nhả **5,60 s**. Khi bật nhận dạng, các mốc thay đổi theo vị trí, hướng và khay đích.
+
+**Cấp theo lô.** Nhập số nguyên dương và bấm **Thêm sản phẩm** để chuyển từ cấp liên tục sang cấp theo số lượng. Bấm thêm trong lúc chạy để nối sản phẩm vào hàng chờ cấp, mỗi lượt đưa một vật lên băng. Hệ thống dừng sau khi đã xử lý hết lô, kể cả các vật lỗi đi qua đầu ra. **Đặt lại mô phỏng** đưa trạm về chế độ cấp liên tục.
+
+Tốc độ được chọn trước khi cấp vật mới. Với **3–5 sản phẩm** chờ cấp, robot cộng **10 điểm phần trăm** vào tốc độ cơ sở. Từ **6 sản phẩm** trở lên, robot cộng **25 điểm phần trăm**. Tốc độ được giới hạn ở **125%**. Khi còn **1–2 sản phẩm**, robot dùng lại tốc độ cơ sở. Bộ lập quỹ đạo kiểm tra giới hạn khớp, vùng kỳ dị và khoảng hở với trụ trước mỗi lượt. Nếu quỹ đạo tăng tốc thiếu điều kiện, bộ lập quỹ đạo thử lại ở tốc độ cơ sở.
 
 ## 5. Lập quỹ đạo và chọn nhánh khuỷu
 
@@ -173,7 +178,7 @@ Với cấu hình đã thử, CTC cho RMS thấp hơn ở ca danh định. Khi x
 
 ## 7. Kiểm chứng bản web
 
-- `node --test` chạy **26 kiểm thử** về FK/IK, Jacobian, workspace, đồng tốc, giới hạn chuyển động, khoảng hở với camera và trụ cản, so sánh S-curve, nhận dạng ảnh và phân loại.
+- `node --test` chạy **28 kiểm thử** về FK/IK, Jacobian, workspace, đồng tốc, giới hạn chuyển động, khoảng hở với camera và trụ cản, so sánh S-curve, nhận dạng ảnh, phân loại, cấp theo lô và tăng tốc theo hàng chờ.
 - Chạy bài thử với cấu hình mặc định của giao diện, **CTC, tải 1,5 kg, tay 100%, băng 0,09 m/s**, và hạt giống vật mặc định **3**. Trong **24 lượt đặt đầu tiên**, khay A nhận **9 vật chữ L xanh**, khay B nhận **15 vật chữ nhật cam**. Mô phỏng không ghi nhận vật bị loại hay sự cố. Sai số đặt lớn nhất khoảng **2,56 mm** về vị trí và **0,67°** về hướng.
 - Khi trình diễn, có thể chọn riêng từng loại vật để kiểm tra bộ đếm khay tương ứng. Chọn **Sản phẩm lỗi** và bấm **Thử lỗi** trước khi gắp để quan sát robot giữ vị trí trong lúc vật đi hết băng tải.
 

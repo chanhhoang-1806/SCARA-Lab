@@ -15,6 +15,7 @@ const startButtons = [startButton, $('stage-start')];
 const speed = $('belt-speed');
 const armSpeed = $('arm-speed');
 const armSpeedHelp = $('arm-speed-help');
+const productCount = $('product-count');
 const mode = $('controller-mode');
 const payload = $('payload');
 const statePill = $('system-state');
@@ -73,7 +74,7 @@ function showArmPercent(percent) {
 }
 
 function syncArmSpeed() {
-  armSpeed.value = String(Math.round(100 * (state.pendingArmSpeed ?? state.armSpeed)));
+  armSpeed.value = String(Math.round(100 * (state.pendingArmSpeed ?? state.baseArmSpeed)));
   showArmPercent(armSpeed.valueAsNumber);
 }
 
@@ -100,13 +101,14 @@ function renderUI() {
   const bypassing = state.phase === 'bypass';
   const blockedPlan = !state.running && !bypassing && state.planning?.selected === null;
   const ready = !state.running && state.time < 1e-7 && !alarm;
+  const batchComplete = state.batchComplete && state.pendingProducts === 0;
   const inspect = !state.running && !alarm && !state.vacuumOn;
   const status = alarm ? 'Đang liên động' : state.running ? 'Đang chạy'
-    : blockedPlan ? 'Chưa có quỹ đạo' : ready ? 'Sẵn sàng' : 'Tạm dừng';
+    : blockedPlan ? 'Chưa có quỹ đạo' : batchComplete ? 'Đã xong lô' : ready || state.batchComplete ? 'Sẵn sàng' : 'Tạm dừng';
   statePill.dataset.state = alarm ? 'fault' : state.running ? 'running' : ready && !blockedPlan ? 'ready' : 'paused';
   write(statePill.querySelector('span'), status);
   write($('stage-status'), alarm ? 'LIÊN ĐỘNG' : state.running ? 'ĐANG CHẠY'
-    : blockedPlan ? 'CHƯA CÓ QUỸ ĐẠO' : ready ? 'CHỜ BẮT ĐẦU' : 'TẠM DỪNG');
+    : blockedPlan ? 'CHƯA CÓ QUỸ ĐẠO' : batchComplete ? 'ĐÃ XONG LÔ' : ready || state.batchComplete ? 'CHỜ BẮT ĐẦU' : 'TẠM DỪNG');
   $('stage-lamp').className = alarm ? 'fault' : state.running ? 'running' : '';
   writeNumber('cycle-clock', format(state.time, 2));
   writeNumber('readout-speed', format(state.running ? state.beltSpeed : 0, 3));
@@ -114,16 +116,19 @@ function renderUI() {
   writeNumber('readout-placed', format(state.placed));
   writeNumber('readout-error', Number.isFinite(state.velocityError) ? format(1000 * state.velocityError, 3) : '—');
 
-  const startLabel = state.running ? 'Tạm dừng' : state.time > 1e-7 ? 'Chạy tiếp' : 'Chạy tự động';
+  const startLabel = state.running ? 'Tạm dừng' : state.batchComplete || ready ? 'Chạy tự động' : 'Chạy tiếp';
   for (const button of startButtons) {
     write(button.querySelector('span'), startLabel);
     button.querySelector('use').setAttribute('href', state.running ? '#i-pause' : '#i-play');
-    button.disabled = alarm || blockedPlan;
+    button.disabled = alarm || blockedPlan || batchComplete;
   }
   write($('control-description'), notice || (state.running
     ? (bypassing ? 'Robot giữ vị trí. Băng tải đưa sản phẩm lỗi tới đầu ra.' : 'Chu kỳ tự động đang chạy.')
     : alarm ? 'Khôi phục liên động để chạy tiếp.'
-      : blockedPlan ? 'Mở Lập quỹ đạo để xem nhánh bị loại.' : 'Khởi động chu kỳ gắp tự động.'));
+      : blockedPlan ? 'Mở Lập quỹ đạo để xem nhánh bị loại.'
+        : batchComplete ? 'Đã xử lý hết lô. Thêm sản phẩm để chạy tiếp.' : 'Khởi động chu kỳ gắp tự động.'));
+  write($('feed-status'), state.pendingProducts === null ? 'Đang ở chế độ cấp liên tục.'
+    : format(state.pendingProducts) + ' sản phẩm chờ cấp.');
   speed.disabled = !ready;
   armSpeed.disabled = alarm;
   mode.disabled = !ready;
@@ -134,10 +139,13 @@ function renderUI() {
   }
   if (document.activeElement !== armSpeed || armSpeed.disabled) syncArmSpeed();
   const pendingSpeed = state.pendingArmSpeed != null;
-  armSpeedHelp.classList.toggle('is-pending', pendingSpeed);
+  const boosted = state.armSpeed > state.baseArmSpeed + 1e-7;
+  const effectiveSpeed = format(100 * state.armSpeed) + '%';
+  armSpeedHelp.classList.toggle('is-pending', pendingSpeed || boosted);
   write(armSpeedHelp, pendingSpeed
-    ? 'Lượt này dùng ' + format(100 * state.armSpeed) + '%. Mức mới áp dụng từ chu kỳ sau.'
-    : 'Áp dụng ngay khi sẵn sàng hoặc từ chu kỳ sau.');
+    ? 'Tốc độ lượt này ' + effectiveSpeed + '. Mức cơ sở mới áp dụng từ lượt sau.'
+    : boosted ? 'Tốc độ lượt này ' + effectiveSpeed + ' do hàng chờ tăng.'
+      : 'Tốc độ lượt này ' + effectiveSpeed + '. Tự tăng khi có nhiều sản phẩm chờ.');
   mode.value = state.mode;
   payload.value = state.payload;
 
@@ -193,6 +201,12 @@ function toggleRun() {
   refresh();
 }
 for (const button of startButtons) button.addEventListener('click', toggleRun);
+
+$('feed-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  notice = sim.addProducts(productCount.valueAsNumber) ? '' : 'Hãy nhập số lượng nguyên dương trong phạm vi cho phép.';
+  refresh();
+});
 
 $('reset').addEventListener('click', () => {
   if (!sim.reset()) return;

@@ -82,13 +82,19 @@
                 <button type="button" class="button primary" id="start-pause"><svg><use href="#i-play"/></svg><span>Chạy tự động</span></button>
                 <button type="button" class="button secondary icon-btn" id="reset" aria-label="Đặt lại mô phỏng" title="Đặt lại mô phỏng"><svg><use href="#i-reset"/></svg></button>
               </div>
+              <form class="feed-form" id="feed-form">
+                <label for="product-count">Số lượng sản phẩm thêm</label>
+                <input type="number" id="product-count" name="quantity" min="1" step="1" value="6" required aria-describedby="feed-status">
+                <button type="submit" class="button secondary">Thêm sản phẩm</button>
+                <output class="slider-hint" id="feed-status" for="product-count">Đang ở chế độ cấp liên tục.</output>
+              </form>
               <div class="slider-group">
                 <label for="belt-speed">Vận tốc băng tải</label><output for="belt-speed" id="speed-label">0,090 m/s</output>
                 <input id="belt-speed" type="range" min="0.05" max="0.14" step="0.005" value="0.09" aria-describedby="speed-help">
                 <span id="speed-help" class="slider-hint">Thay đổi khi trạm ở trạng thái sẵn sàng.</span>
               </div>
               <div class="slider-group arm-speed-control">
-                <label for="arm-speed">Tốc độ cánh tay</label><output for="arm-speed" id="arm-speed-label">100%</output>
+                <label for="arm-speed">Tốc độ cánh tay cơ sở</label><output for="arm-speed" id="arm-speed-label">100%</output>
                 <input id="arm-speed" type="range" min="80" max="125" step="5" value="100" aria-valuetext="100%" aria-describedby="arm-speed-help">
                 <span id="arm-speed-help" class="slider-hint" aria-live="polite">Áp dụng ngay khi sẵn sàng hoặc từ chu kỳ sau.</span>
               </div>
@@ -162,7 +168,7 @@
           <div class="card-body">
             <dl class="sensor-list">
               <div><dt>Vật trên băng</dt><dd id="object-state">Chờ phát hiện</dd></div>
-              <div><dt>Hàng đợi FIFO</dt><dd id="queue-count">0</dd></div>
+              <div><dt>Vật đã nhận dạng chờ gắp</dt><dd id="queue-count">0</dd></div>
               <div><dt>Tọa độ vật từ encoder · X</dt><dd id="camera-target">—</dd></div>
               <div><dt>Sản phẩm lỗi đã loại</dt><dd id="reject-count">0</dd></div>
             </dl>
