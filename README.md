@@ -145,13 +145,13 @@ Băng tải mặc định chạy **0,09 m/s** theo −X. Có thể chỉnh tốc
 
 **Thêm sản phẩm trực tiếp.** Bấm **Thêm sản phẩm** để đưa vật vào đầu băng và khởi động trạm nếu đang sẵn sàng. Mỗi lần bấm thêm một vật theo mặc định. Có thể nhập số lớn hơn hoặc bấm thêm khi đang chạy. Đầu cấp giữ khoảng cách tâm tối thiểu **60 mm** giữa hai vật liên tiếp, nên yêu cầu đến dồn dập sẽ được cấp ngay khi có khoảng trống. Các vật trên băng tiếp tục chạy trong lúc robot gắp và thả vật khác.
 
-Ở chế độ **Cấp tự do**, robot ưu tiên vật đã nhận dạng đến trước còn trong cửa sổ gắp. Vật quá cửa sổ hoặc thiếu quỹ đạo hợp lệ chuyển **màu xám**, tăng bộ đếm **Bỏ lỡ lượt gắp** rồi trôi tới đầu ra. Vật bị camera đánh dấu lỗi có màu đỏ và bộ đếm riêng. Băng dừng khi đã xử lý các vật được thêm và đầu ra đã thông. **Đặt lại mô phỏng** xóa lô đang chạy và cho phép đổi chế độ cấp.
+Chọn **Cấp tự do · 3 giây** và bấm **Chạy tự động** hoặc **Thêm sản phẩm** để chạy lô theo số lượng đã nhập. Robot ưu tiên vật đã nhận dạng đến trước và lập quỹ đạo dựa trên vị trí vật do encoder cập nhật. Mỗi lượt gắp đã lập quỹ đạo kéo dài **3,00 s** từ khi tiếp cận đến khi trở về tư thế chờ, trong đó có **0,30 s** đồng tốc. Thời gian đợi vật đến đủ gần được tính riêng. Băng chạy liên tục trong suốt lô. Vật đi qua vùng gắp trước khi có quỹ đạo 3 giây hợp lệ chuyển **màu xám**, tăng bộ đếm **Bỏ lỡ lượt gắp** rồi trôi tới đầu ra. Vật bị camera đánh dấu lỗi có màu đỏ và bộ đếm riêng. Băng dừng khi đã xử lý các vật được thêm và đầu ra đã thông. **Đặt lại mô phỏng** xóa lô đang chạy và cho phép đổi chế độ cấp.
 
-Trước mỗi lượt gắp, hệ thống cộng số vật còn có thể gắp trên băng và số vật chờ khoảng trống ở đầu cấp. Với **3–5 vật**, tốc độ tăng **10 điểm phần trăm**. Từ **6 vật** trở lên, tốc độ tăng **25 điểm phần trăm**, tối đa **125%**. Khi còn **1–2 vật**, robot dùng tốc độ cơ sở. Nếu quỹ đạo tăng tốc không khả thi, bộ lập quỹ đạo thử lại ở tốc độ cơ sở.
+Trước mỗi lượt gắp, hệ thống cộng số vật còn có thể gắp trên băng và số vật chờ khoảng trống ở đầu cấp. Với **3–5 vật**, tốc độ tăng **10 điểm phần trăm**. Từ **6 vật** trở lên, tốc độ tăng **25 điểm phần trăm**, tối đa **125%**. Khi còn **1–2 vật**, robot dùng tốc độ cơ sở.
 
-**Vùng đệm và chu kỳ 3 giây.** Đây là chế độ mặc định khi thêm sản phẩm. Camera đo ở X = 530 mm và các vật đạt được gom sau vạch nhả tại X = 385 mm, giữ khoảng cách tâm 60 mm. Mô hình đầu cấp định hướng vật trong khoảng ±35° trước khi camera đo. Khi robot sẵn sàng và có quỹ đạo, vật đầu hàng được nhả vào đoạn băng gắp đang chạy. Nếu bố trí trụ chặn đường gắp, hệ thống giữ vật lại. Nếu giác hút mất áp trước khi nhấc vật, hệ thống giữ vật để gắp lại sau khi khôi phục. Chọn **Cấp tự do · thử quá tải** để so sánh với cách cấp dồn không điều tiết.
+**Vùng đệm và chu kỳ 3 giây.** Đây là chế độ mặc định khi thêm sản phẩm. Camera đo ở X = 530 mm và các vật đạt được gom sau vạch nhả tại X = 385 mm, giữ khoảng cách tâm 60 mm. Mô hình đầu cấp định hướng vật trong khoảng ±35° trước khi camera đo. Khi robot sẵn sàng và có quỹ đạo, vật đầu hàng được nhả vào đoạn băng gắp đang chạy. Nếu bố trí trụ chặn đường gắp, hệ thống giữ vật lại. Nếu giác hút mất áp trước khi nhấc vật, hệ thống giữ vật để gắp lại sau khi khôi phục.
 
-Quỹ đạo rút gọn ghép chuyển động ngang và đứng. Bước tiếp cận kết thúc ở vận tốc băng, sau đó giữ **0,30 s** đồng tốc. Khi chuyển tới khay, đầu gắp nâng và hạ liên tục trong cùng một chặng. Bộ lập quỹ đạo chỉ dùng chu kỳ **3,00 s** khi mẫu quỹ đạo đạt giới hạn vị trí, vận tốc, gia tốc, mô-men hoặc lực và khoảng hở. Cấu hình cần quỹ đạo dài hơn sẽ tự kéo dài lượt gắp. Khi chọn S-curve, hệ thống giữ quỹ đạo theo các chặng S-curve. Thời gian chu kỳ tính từ bắt đầu tiếp cận đến khi robot trở về tư thế chờ, còn thời gian nạp băng đầu tiên tính riêng.
+Quỹ đạo rút gọn ghép chuyển động ngang và đứng. Bước tiếp cận kết thúc ở vận tốc băng. Khi chuyển tới khay, đầu gắp nâng và hạ liên tục trong cùng một chặng. Bộ lập quỹ đạo chỉ chấp nhận chu kỳ **3,00 s** khi quỹ đạo đạt giới hạn vị trí, vận tốc, gia tốc, mô-men hoặc lực và khoảng hở. Vùng đệm có thể kéo dài lượt gắp khi cấu hình cần thêm thời gian. Khi chọn **S-curve** ở chế độ cấp tự do, đoạn trở về tư thế chờ dùng S-curve và các đoạn nối với pha bám băng dùng đa thức bậc năm.
 
 ## 5. Lập quỹ đạo và chọn nhánh khuỷu
 
@@ -185,7 +185,7 @@ Với cấu hình đã thử, CTC cho RMS thấp hơn ở ca danh định. Khi x
 
 ## 7. Kiểm chứng bản web
 
-- `node --test` chạy **31 kiểm thử**, bao gồm FK/IK, đồng tốc, giới hạn chuyển động, nhận dạng ảnh, cấp tự do, vùng đệm chống bỏ sót, chu kỳ 3 giây và khôi phục khi mất áp hoặc bị trụ chặn.
+- `node --test` chạy **32 kiểm thử**, bao gồm FK/IK, đồng tốc, giới hạn chuyển động, nhận dạng ảnh, vùng đệm chống bỏ sót, chu kỳ 3 giây và xử lý khi mất áp hoặc bị trụ chặn.
 - Chạy bài thử với cấu hình mặc định của giao diện, **CTC, tải 1,5 kg, tay 100%, băng 0,09 m/s**, và hạt giống vật mặc định **3**. Trong **24 lượt đặt đầu tiên**, khay A nhận **9 vật chữ L xanh**, khay B nhận **15 vật chữ nhật cam**. Mô phỏng không ghi nhận vật bị loại hay sự cố. Sai số đặt lớn nhất khoảng **2,56 mm** về vị trí và **0,67°** về hướng.
 - Khi trình diễn, có thể chọn riêng từng loại vật để kiểm tra bộ đếm khay tương ứng. Chọn **Sản phẩm lỗi** và bấm **Thử lỗi** trước khi gắp để quan sát robot giữ vị trí trong lúc vật đi hết băng tải.
 

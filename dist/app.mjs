@@ -1,4 +1,4 @@
-import { createSimulation } from './simulation.mjs?v=buffered-cycle';
+import { createSimulation, FAST_CYCLE_TIME } from './simulation.mjs?v=dual-cycle';
 import { createTelemetry } from './telemetry.mjs';
 import { workspaceBounds } from './workspace.mjs';
 import { createPlanningPanel } from './planning-panel.mjs';
@@ -101,18 +101,16 @@ function renderEvents() {
 function renderUI() {
   const alarm = Boolean(state.fault);
   const bypassing = state.phase === 'bypass';
-  const blockedPlan = !state.running && !state.liveFeed && state.feedMode === 'free'
-    && !bypassing && state.planning?.selected === null;
   const ready = !state.running && !state.liveFeed && state.time < 1e-7 && !alarm;
   const canAdjustObstacles = ready || state.fault?.kind === 'buffer';
   const batchComplete = state.batchComplete && state.pendingProducts === 0;
   const inspect = !state.running && !alarm && !state.vacuumOn && (!state.liveFeed || state.phase === 'feeding');
   const status = alarm ? 'Đang liên động' : state.running ? 'Đang chạy'
-    : blockedPlan ? 'Chưa có quỹ đạo' : batchComplete ? 'Đã xong lô' : ready || state.batchComplete ? 'Sẵn sàng' : 'Tạm dừng';
-  statePill.dataset.state = alarm ? 'fault' : state.running ? 'running' : ready && !blockedPlan ? 'ready' : 'paused';
+    : batchComplete ? 'Đã xong lô' : ready || state.batchComplete ? 'Sẵn sàng' : 'Tạm dừng';
+  statePill.dataset.state = alarm ? 'fault' : state.running ? 'running' : ready ? 'ready' : 'paused';
   write(statePill.querySelector('span'), status);
   write($('stage-status'), alarm ? 'LIÊN ĐỘNG' : state.running ? 'ĐANG CHẠY'
-    : blockedPlan ? 'CHƯA CÓ QUỸ ĐẠO' : batchComplete ? 'ĐÃ XONG LÔ' : ready || state.batchComplete ? 'CHỜ BẮT ĐẦU' : 'TẠM DỪNG');
+    : batchComplete ? 'ĐÃ XONG LÔ' : ready || state.batchComplete ? 'CHỜ BẮT ĐẦU' : 'TẠM DỪNG');
   $('stage-lamp').className = alarm ? 'fault' : state.running ? 'running' : '';
   writeNumber('cycle-clock', format(state.time, 2));
   writeNumber('readout-speed', format(state.running ? state.beltSpeed : 0, 3));
@@ -124,19 +122,20 @@ function renderUI() {
   for (const button of startButtons) {
     write(button.querySelector('span'), startLabel);
     button.querySelector('use').setAttribute('href', state.running ? '#i-pause' : '#i-play');
-    button.disabled = alarm || blockedPlan || batchComplete;
+    button.disabled = alarm || batchComplete;
   }
   write($('control-description'), notice || (state.running
     ? (bypassing ? 'Robot giữ vị trí. Băng tải đưa sản phẩm lỗi tới đầu ra.' : 'Chu kỳ tự động đang chạy.')
     : alarm ? 'Khôi phục liên động để chạy tiếp.'
-      : blockedPlan ? 'Mở Lập quỹ đạo để xem nhánh bị loại.'
-        : batchComplete ? 'Đã xử lý hết lô. Thêm sản phẩm để chạy tiếp.' : 'Khởi động chu kỳ gắp tự động.'));
+      : batchComplete ? 'Đã xử lý hết lô. Thêm sản phẩm để chạy tiếp.' : 'Khởi động chu kỳ gắp tự động.'));
   feedMode.disabled = !ready;
   feedMode.value = state.feedMode;
   write($('feed-status'), !state.liveFeed ? 'Bấm Thêm sản phẩm để cấp vật.'
     : format(state.onBeltCount) + ' trên băng · ' + format(state.pendingProducts) + ' chờ cấp');
-  write($('pick-cycle-info'), state.lastCycleDuration === null ? 'Chu kỳ gắp gần nhất —'
-    : 'Chu kỳ gắp gần nhất ' + format(state.lastCycleDuration, 2) + ' s');
+  const cycleInfo = state.lastCycleDuration !== null
+    ? 'Chu kỳ gắp gần nhất ' + format(state.lastCycleDuration, 2) + ' s'
+    : state.feedMode === 'free' ? 'Chu kỳ mục tiêu ' + format(FAST_CYCLE_TIME, 2) + ' s' : 'Chu kỳ gắp gần nhất —';
+  write($('pick-cycle-info'), cycleInfo);
   speed.disabled = !ready;
   armSpeed.disabled = alarm;
   mode.disabled = !ready;
@@ -207,10 +206,9 @@ function refresh() {
 function toggleRun() {
   notice = '';
   if (state.running) sim.pause();
-  else if (!state.liveFeed && state.feedMode === 'buffered' && state.elapsed === 0) {
+  else if (!state.liveFeed && state.elapsed === 0) {
     if (productCount.reportValidity()) addProducts();
-  }
-  else if (!sim.start()) notice = 'Chưa có chuyển động hợp lệ từ tư thế hiện tại.';
+  } else if (!sim.start()) notice = 'Chưa có chuyển động hợp lệ từ tư thế hiện tại.';
   refresh();
 }
 for (const button of startButtons) button.addEventListener('click', toggleRun);
@@ -350,7 +348,7 @@ $('download-trace').addEventListener('click', () => telemetry.download());
 
 async function loadView() {
   try {
-    const { createScene } = await import('./scene.mjs?v=buffered-cycle');
+    const { createScene } = await import('./scene.mjs?v=dual-cycle');
     scene = createScene($('scene-canvas'));
     setWorkspaceVisible(workspaceVisible);
     chooseView(selectedView);

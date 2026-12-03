@@ -86,7 +86,7 @@
                 <label for="feed-mode">Chế độ cấp vật</label>
                 <span class="select-wrap"><select id="feed-mode">
                   <option value="buffered" selected>Có vùng đệm · 3 giây</option>
-                  <option value="free">Cấp tự do · thử quá tải</option>
+                  <option value="free">Cấp tự do · 3 giây</option>
                 </select></span>
                 <label for="product-count">Số lượng sản phẩm thêm</label>
                 <input type="number" id="product-count" name="quantity" min="1" step="1" value="1" required aria-describedby="feed-status">
@@ -284,6 +284,6 @@
     </section>
     <footer class="footer"><span>SCARA LAB <span>·</span> Đồ án EE3065</span><span>Đơn vị hiển thị mm, độ và giây · Mô phỏng học tập</span></footer>
   </main>
-  <script type="module" src="app.mjs?v=buffered-cycle"></script>
+  <script type="module" src="app.mjs?v=dual-cycle"></script>
 </body>
 </html>

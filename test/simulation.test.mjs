@@ -159,11 +159,10 @@ test('arm speed edits during an active cycle only take effect in the next cycle'
   assert.equal(state.placed, 2);
 });
 
-test('live feeding moves several products at once and accounts for every placed or missed product', () => {
+test('free feeding keeps three-second cycles while several products move on the belt', () => {
   const sim = createSimulation({ visionEnabled: true, visionSeed: 3 });
   const { state } = sim;
   assert.ok(sim.configure({ obstaclePreset: 'two' }));
-  const normalDuration = state.duration;
   for (const invalid of [0, -1, 1.5, Infinity, '6']) assert.equal(sim.addProducts(invalid), false);
   assert.ok(sim.addProducts(7));
   assert.equal(state.running, true);
@@ -173,7 +172,7 @@ test('live feeding moves several products at once and accounts for every placed 
   advance(sim, 1.5);
   assert.ok(state.onBeltCount >= 3);
   assert.ok(state.object.x < inlet);
-  assert.ok(state.duration < normalDuration);
+  close(state.duration, 3);
   assert.equal(state.armSpeed, 1.25);
   const nearby = state.beltItems[0];
   const xBefore = nearby.x;
@@ -181,6 +180,7 @@ test('live feeding moves several products at once and accounts for every placed 
   close(nearby.x, xBefore - .009, .0002);
   for (let step = 0; step < 5500 && state.running; step += 1) {
     close(state.beltSpeed, 0.09);
+    if (state.captureTime !== null) close(state.duration, 3);
     if (state.phase === 'tracking') close(state.captureTime - state.touchTime, 0.30);
     sim.tick(.01);
   }
@@ -189,6 +189,7 @@ test('live feeding moves several products at once and accounts for every placed 
   assert.equal(state.batchComplete, true);
   assert.equal(state.running, false);
   assert.equal(state.fault, null);
+  close(state.lastCycleDuration, 3);
   assert.ok(state.placed > 0 && state.missed > 0);
   assert.equal(state.placed + state.missed, 7);
   assert.equal(state.bins.cyan + state.bins.orange, state.placed);
@@ -202,6 +203,29 @@ test('live feeding moves several products at once and accounts for every placed 
   assert.equal(state.batchComplete, true);
   assert.ok(sim.reset());
   assert.equal(state.liveFeed, false);
+});
+
+test('free feeding keeps three seconds with S-curve and lets unpickable parts exit', () => {
+  for (const obstaclePreset of ['two', 'blocked']) {
+    const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'free' });
+    const { state } = sim;
+    assert.ok(sim.configure({ profile: 's-curve', mode: 'pid', speed: .14, obstaclePreset }));
+    assert.ok(sim.addProducts(7));
+    for (let i = 0; i < 3500 && state.running; i += 1) {
+      if (state.captureTime !== null) close(state.duration, 3);
+      sim.tick(.01);
+    }
+    assert.equal(state.batchComplete, true);
+    assert.equal(state.fault, null);
+    assert.equal(state.placed + state.missed, 7);
+    if (obstaclePreset === 'blocked') {
+      assert.equal(state.missed, 7);
+      assert.equal(state.lastCycleDuration, null);
+    } else {
+      assert.ok(state.placed > 0);
+      close(state.lastCycleDuration, 3);
+    }
+  }
 });
 
 test('adding product keeps the ongoing trajectory and moves physical pieces under pause and reject', () => {

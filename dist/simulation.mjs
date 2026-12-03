@@ -15,6 +15,8 @@ const BUFFER_X = 0.385;
 const GUIDED_YAW_LIMIT = 35;
 export const FAST_CYCLE_TIME = 3;
 const FAST_DWELL = 0.10;
+const FAST_MAX_TOUCH = 1.65;
+const PICK_RETRY_DISTANCE = 0.010;
 const PHASES = ['transit', 'approach', 'tracking', 'lift', 'transfer', 'lower', 'release', 'retreat'];
 
 export const geometry = Object.freeze({
@@ -320,7 +322,9 @@ function assessPlan(plan, start, settings, diagnostics) {
 function fastMotionFits(segment, duration, obstacles, carrying) {
   const steps = Math.ceil(duration / 0.012);
   for (let k = 0; k <= steps; k += 1) {
-    const motion = samplePolynomial(segment, duration * k / steps, duration);
+    const elapsed = duration * k / steps;
+    const motion = segment.coefficients ? samplePolynomial(segment, elapsed, duration)
+      : sampleSCurve(segment.from, segment.to, elapsed, duration);
     if (!withinMotionLimits(motion) || obstacleClearance(motion.q, obstacles, geometry, carrying).distance < CLEARANCE_LIMIT) return false;
   }
   return true;
@@ -332,12 +336,14 @@ function findFastBranch(speed, armSpeed, start, elbow, settings, diagnostics) {
   const to = inverseKinematics(destination, start, elbow);
   const park = to && inverseKinematics(home, to, elbow);
   if (!park) return null;
-  const minimumReturn = moveTime(0.42, armSpeed, park.map((angle, i) => angle - to[i]));
-  const retreat = { coefficients: polynomial(resting(to), resting(park), minimumReturn) };
+  const sCurve = settings.profile === 's-curve';
+  const minimumReturn = moveTime(0.42, armSpeed, park.map((angle, i) => angle - to[i]), sCurve);
+  const retreat = sCurve ? { from: to, to: park } : { coefficients: polynomial(resting(to), resting(park), minimumReturn) };
   if (!fastMotionFits(retreat, minimumReturn, obstacles, false)) return null;
 
-  const lastTouch = Math.min(1.65, conveyorArrival(source[0], PICK_EXIT_X, speed) - TRACK_TIME);
-  for (let touchTime = 0.48; touchTime <= lastTouch + EPS; touchTime += 0.04) {
+  const firstTouch = Math.max(0.48, conveyorArrival(source[0], PICK_ENTRY_X, speed));
+  const lastTouch = Math.min(FAST_MAX_TOUCH, conveyorArrival(source[0], PICK_EXIT_X, speed) - TRACK_TIME);
+  for (let touchTime = firstTouch; touchTime <= lastTouch + EPS; touchTime += 0.04) {
     const captureTime = touchTime + TRACK_TIME;
     const qTouch = inverseKinematics(conveyorPose(speed, touchTime, source), start, elbow);
     const qCapture = qTouch && inverseKinematics(conveyorPose(speed, captureTime, source), qTouch, elbow);
@@ -564,7 +570,11 @@ export function createSimulation(initial = {}) {
 
   function planProduct(baseSpeed, settings) {
     const speed = adaptiveArmSpeed(baseSpeed);
-    if (state.feedMode === 'buffered' && settings.profile === 'quintic') {
+    if (state.feedMode === 'free') {
+      const compact = planIntercept(state.beltSpeed, speed, state.q, { ...settings, cycleTarget: FAST_CYCLE_TIME });
+      return { ...compact, armSpeed: speed };
+    }
+    if (settings.profile === 'quintic') {
       for (const cycleTarget of [FAST_CYCLE_TIME, 3.3, 3.6, 4.0]) {
         const compact = planIntercept(state.beltSpeed, speed, state.q, { ...settings, cycleTarget });
         if (compact.plan) return { ...compact, armSpeed: speed };
@@ -681,10 +691,12 @@ export function createSimulation(initial = {}) {
   }
 
   function scheduleProduct() {
+    const buffered = state.feedMode === 'buffered';
     for (const item of state.beltItems) {
       if (item.status !== 'tracked') continue;
-      const buffered = state.feedMode === 'buffered';
       if (buffered && item.x > BUFFER_X + EPS) return;
+      if (!buffered && conveyorArrival(item.x, PICK_ENTRY_X, state.beltSpeed) > FAST_MAX_TOUCH) return;
+      if (!buffered && item.nextPlanX !== undefined && item.x > item.nextPlanX) continue;
       const x = buffered ? item.x + item.camera.x - item.scanX
         : item.camera.x + beltDirection * (state.encoder - item.camera.encoder) * ENCODER_PITCH;
       const camera = buffered ? { ...item.camera, trackingX: x, encoder: state.encoder } : item.camera;
@@ -704,7 +716,8 @@ export function createSimulation(initial = {}) {
           trip('buffer');
           return;
         }
-        missProduct(item);
+        // Free feeding keeps moving even when the current pose cannot meet the cycle target.
+        item.nextPlanX = item.x - PICK_RETRY_DISTANCE;
         continue;
       }
       const remaining = pendingTime;
