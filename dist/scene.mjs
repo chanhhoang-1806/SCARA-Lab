@@ -105,7 +105,7 @@ function boltCircle(parent, steel, radius, centerX, height, count = 6, size = 0.
   }
 }
 
-function labelTexture(text, options) {
+function label(text, width, options = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = 768;
   canvas.height = 128;
@@ -122,12 +122,8 @@ function labelTexture(text, options) {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
-  return texture;
-}
-
-function label(text, width, options = {}) {
   const material = new THREE.MeshBasicMaterial({
-    map: labelTexture(text, options),
+    map: texture,
     transparent: !options.background,
     side: THREE.DoubleSide,
     depthWrite: Boolean(options.background),
@@ -325,23 +321,9 @@ function makeBufferMarker(scene) {
   for (const z of [-width / 2, width / 2]) {
     block(marker, edge, length, 0.0008, 0.0025, center, 0.0005, z, false);
   }
-  block(marker, edge, 0.008, 0.0008, width, bufferX, 0.0005, 0, false);
-
-  function addSign(text, x, side) {
-    const sign = group(marker, x);
-    lineSegments(sign, [[0, 0.001, side * width / 2], [0, 0.05, side * 0.085]], color);
-    const map = labelTexture(text, { size: 91, color: '#23190c', background: '#ffc568' });
-    const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map, toneMapped: false }));
-    badge.position.set(0, 0.057, side * 0.085);
-    badge.scale.set(0.144, 0.024, 1);
-    sign.add(badge);
-    return sign;
-  }
-
-  addSign('VÙNG ĐỆM', center, 1);
-  const releaseSign = addSign('VẠCH NHẢ', bufferX, -1);
-  releaseSign.visible = false;
-  return { marker, releaseSign };
+  const releaseStripe = new THREE.MeshBasicMaterial({ color: 0xffe9b0, toneMapped: false });
+  block(marker, releaseStripe, 0.008, 0.0008, width, bufferX, 0.0005, 0, false);
+  return marker;
 }
 
 function makeVision(scene, m) {
@@ -545,7 +527,7 @@ export function createScene(canvas) {
   makePlatform(scene, materials);
   const robot = makeRobot(scene, materials);
   const belt = makeBelt(scene, materials);
-  const { marker: bufferMarker, releaseSign } = makeBufferMarker(scene);
+  const bufferMarker = makeBufferMarker(scene);
   const beam = makeVision(scene, materials);
   const outputs = makeOutput(scene, materials);
   const beacon = makeBeacon(scene, materials);
@@ -578,7 +560,6 @@ export function createScene(canvas) {
     const preset = VIEWS[name];
     if (!preset) return;
     selectedView = name;
-    releaseSign.visible = name === 'buffer';
     view.azimuth = preset.azimuth;
     view.polar = preset.polar;
     view.distance = preset.distance;

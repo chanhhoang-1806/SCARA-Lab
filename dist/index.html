@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#142332">
   <title>SCARA Lab · Dây chuyền gắp trên băng tải</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=buffer-focus">
+  <link rel="stylesheet" href="styles.css?v=buffer-queue">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -48,7 +48,7 @@
       <section class="buffer-guide" id="buffer-guide" aria-labelledby="buffer-title">
         <div class="buffer-guide-copy">
           <h2 id="buffer-title">Vùng đệm băng tải</h2>
-          <p>Robot đang bận thì vật đạt xếp hàng ở đây. Khi robot sẵn sàng, vật đầu hàng đi vào vùng gắp.</p>
+          <p>Đoạn băng màu vàng giữ vật đạt trước vạch nhả. Robot xong lượt gắp mới nhả vật đầu hàng.</p>
         </div>
         <div class="buffer-flow" role="img" aria-label="Camera nhận dạng tại X bằng 530 mm. Vật đi theo chiều âm X qua đoạn chờ dài 145 mm, đến vạch nhả tại X bằng 385 mm rồi vào vùng gắp.">
           <span class="buffer-step">Camera <small>530 mm</small></span><span aria-hidden="true">←</span>
@@ -57,8 +57,20 @@
           <span class="buffer-step">Vùng gắp</span>
         </div>
         <div class="buffer-actions">
-          <output id="buffer-count">0 vật trong vùng đệm</output>
+          <output id="buffer-count">0 vật chờ gắp</output>
           <button type="button" class="button secondary" id="buffer-focus" data-view="buffer" aria-pressed="false" aria-controls="view-stage"><svg aria-hidden="true"><use href="#i-top"/></svg>Xem cận cảnh</button>
+        </div>
+        <div class="buffer-queue">
+          <div class="buffer-queue-head">
+            <h3 id="buffer-queue-title">Hàng chờ gắp</h3>
+            <p id="buffer-queue-detail">Chưa có vật. Bấm Thêm sản phẩm để xếp hàng.</p>
+          </div>
+          <ol class="buffer-queue-items" id="buffer-queue-items" role="list" aria-labelledby="buffer-queue-title"></ol>
+          <div class="buffer-queue-pages" id="buffer-queue-pages" hidden>
+            <button type="button" class="button secondary" id="buffer-prev" aria-label="Trang hàng chờ trước">←</button>
+            <span id="buffer-page-label"></span>
+            <button type="button" class="button secondary" id="buffer-next" aria-label="Trang hàng chờ tiếp theo">→</button>
+          </div>
         </div>
       </section>
       <div class="workcell-grid">
@@ -78,7 +90,7 @@
             <div class="stage-marker"><span id="stage-lamp"></span><span id="stage-status">CHỜ BẮT ĐẦU</span></div>
             <button type="button" class="button stage-action" id="stage-start"><svg><use href="#i-play"/></svg><span>Chạy tự động</span></button>
             <div class="stage-time"><span>THỜI GIAN CHU KỲ</span><strong id="cycle-clock">0,00 <small>s</small></strong></div>
-            <div class="stage-footer"><span><i class="stage-swatch robot"></i> Robot</span><span><i class="stage-swatch object"></i> Vật gắp</span><span><i class="stage-swatch vision"></i> Vùng quét</span><span id="buffer-legend"><i class="stage-swatch buffer"></i> Vùng đệm</span><span id="workspace-legend" hidden><i class="stage-swatch reach"></i> Vùng TCP</span></div>
+            <div class="stage-footer"><span><i class="stage-swatch robot"></i> Robot</span><span><i class="stage-swatch object"></i> Vật gắp</span><span><i class="stage-swatch vision"></i> Vùng quét</span><span id="workspace-legend" hidden><i class="stage-swatch reach"></i> Vùng TCP</span></div>
             <p class="stage-hint">Kéo để xoay · Cuộn để thu phóng</p>
             <p id="scene-error" class="scene-error" hidden></p>
           </div>
@@ -300,6 +312,6 @@
     </section>
     <footer class="footer"><span>SCARA LAB <span>·</span> Đồ án EE3065</span><span>Đơn vị hiển thị mm, độ và giây · Mô phỏng học tập</span></footer>
   </main>
-  <script type="module" src="app.mjs?v=buffer-focus"></script>
+  <script type="module" src="app.mjs?v=buffer-queue"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-import { createSimulation, FAST_CYCLE_TIME, geometry } from './simulation.mjs?v=dual-cycle';
+import { createSimulation, FAST_CYCLE_TIME } from './simulation.mjs?v=dual-cycle';
 import { createTelemetry } from './telemetry.mjs';
 import { workspaceBounds } from './workspace.mjs';
 import { createPlanningPanel } from './planning-panel.mjs';
@@ -18,6 +18,9 @@ const armSpeedHelp = $('arm-speed-help');
 const productCount = $('product-count');
 const feedMode = $('feed-mode');
 const bufferFocus = $('buffer-focus');
+const bufferPrev = $('buffer-prev');
+const bufferNext = $('buffer-next');
+const bufferPageSize = 24;
 const mode = $('controller-mode');
 const payload = $('payload');
 const statePill = $('system-state');
@@ -55,6 +58,8 @@ const jointLegend = $('trace-legend').innerHTML;
 let lastEvent = null;
 let scene = null;
 let selectedView = location.hash === '#buffer' ? 'buffer' : 'overview';
+let bufferPage = 0;
+let lastBufferView = '';
 let workspaceVisible = false;
 let lastFrame = null;
 let lastReadout = 0;
@@ -62,6 +67,36 @@ let notice = '';
 
 function write(element, value) {
   if (element.textContent !== value) element.textContent = value;
+}
+
+function renderBufferQueue(onBelt) {
+  const awaitingFeed = state.pendingProducts;
+  const waiting = onBelt + awaitingFeed;
+  const pages = Math.max(1, Math.ceil(waiting / bufferPageSize));
+  bufferPage = Math.min(bufferPage, pages - 1);
+  const view = [onBelt, awaitingFeed, bufferPage].join(',');
+  if (view === lastBufferView) return;
+  lastBufferView = view;
+
+  write($('buffer-count'), format(waiting) + ' vật chờ gắp');
+  write($('buffer-queue-detail'), waiting > 0
+    ? format(onBelt) + ' trên băng (ô vàng) · ' + format(awaitingFeed) + ' chờ cấp vào băng'
+    : 'Chưa có vật. Bấm Thêm sản phẩm để xếp hàng.');
+  const offset = bufferPage * bufferPageSize;
+  const slots = Array.from({ length: Math.min(bufferPageSize, waiting - offset) }, (_, index) => {
+    const position = offset + index + 1;
+    const onConveyor = position <= onBelt;
+    const slot = document.createElement('li');
+    slot.dataset.source = onConveyor ? 'belt' : 'inlet';
+    slot.textContent = format(position);
+    slot.setAttribute('aria-label', 'Vị trí ' + slot.textContent + (onConveyor ? ', trên băng' : ', chờ cấp vào băng'));
+    return slot;
+  });
+  $('buffer-queue-items').replaceChildren(...slots);
+  $('buffer-queue-pages').hidden = pages === 1;
+  bufferPrev.disabled = bufferPage === 0;
+  bufferNext.disabled = bufferPage >= pages - 1;
+  write($('buffer-page-label'), 'Trang ' + format(bufferPage + 1) + ' / ' + format(pages));
 }
 
 function writeNumber(id, value) {
@@ -133,7 +168,6 @@ function renderUI() {
   feedMode.value = state.feedMode;
   const buffered = state.feedMode === 'buffered';
   $('buffer-guide').hidden = !buffered;
-  $('buffer-legend').hidden = !buffered;
   write($('feed-status'), !state.liveFeed ? 'Bấm Thêm sản phẩm để cấp vật.'
     : format(state.onBeltCount) + ' trên băng · ' + format(state.pendingProducts) + ' chờ cấp');
   const cycleInfo = state.lastCycleDuration !== null
@@ -176,11 +210,11 @@ function renderUI() {
   $('fault-detail').hidden = !alarm;
   write($('fault-detail'), state.fault?.message ?? '');
   write($('object-state'), objectNames[state.object.status] ?? 'Chờ robot chọn vật');
-  const tracked = state.beltItems.filter((item) => item.status === 'tracked');
-  write($('queue-count'), format(state.queueLength + tracked.length));
+  const tracked = state.beltItems.filter((item) => item.status === 'tracked').length;
+  write($('queue-count'), format(state.queueLength + tracked));
   if (buffered) {
-    const inBuffer = tracked.filter(({ x }) => x >= geometry.bufferX && x <= geometry.visionMount.scanX).length;
-    write($('buffer-count'), format(inBuffer) + ' vật trong vùng đệm');
+    const incoming = state.beltItems.filter((item) => item.status === 'incoming').length;
+    renderBufferQueue(tracked + incoming);
   }
   write($('missed-count'), format(state.missed));
   write($('reject-count'), format(state.rejected));
@@ -231,8 +265,12 @@ $('feed-form').addEventListener('submit', (event) => {
   refresh();
 });
 
+bufferPrev.addEventListener('click', () => { bufferPage -= 1; renderUI(); });
+bufferNext.addEventListener('click', () => { bufferPage += 1; renderUI(); });
+
 $('reset').addEventListener('click', () => {
   if (!sim.reset()) return;
+  bufferPage = 0;
   notice = '';
   lastFrame = null;
   telemetry.clear();
@@ -362,7 +400,7 @@ $('download-trace').addEventListener('click', () => telemetry.download());
 
 async function loadView() {
   try {
-    const { createScene } = await import('./scene.mjs?v=buffer-focus');
+    const { createScene } = await import('./scene.mjs?v=buffer-queue');
     scene = createScene($('scene-canvas'));
     setWorkspaceVisible(workspaceVisible);
     chooseView(selectedView);
