@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#142332">
   <title>SCARA Lab · Dây chuyền gắp trên băng tải</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=buffer-stop">
+  <link rel="stylesheet" href="styles.css?v=reject-pusher">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -84,13 +84,14 @@
               <button class="view-btn active" type="button" data-view="overview" aria-pressed="true" title="Góc nhìn toàn cảnh"><svg><use href="#i-box"/></svg><span>Toàn cảnh</span></button>
               <button class="view-btn" type="button" data-view="top" aria-pressed="false" title="Nhìn từ trên xuống"><svg><use href="#i-top"/></svg><span>Từ trên</span></button>
               <button class="view-btn" type="button" data-view="camera" aria-pressed="false" title="Nhìn khu vực camera"><svg><use href="#i-camera"/></svg><span>Camera</span></button>
+              <button class="view-btn" type="button" data-view="reject" aria-pressed="false" aria-label="Xem khay lỗi" title="Xem tay đẩy và khay lỗi"><svg aria-hidden="true"><use href="#i-box"/></svg><span>Khay lỗi</span></button>
               <button class="view-btn" type="button" id="workspace-toggle" aria-pressed="false" aria-label="Vùng làm việc" title="Bật hoặc tắt vùng làm việc"><svg><use href="#i-workspace"/></svg><span>Vùng làm việc</span></button>
               <span class="view-divider"></span>
               <button class="icon-btn quiet" type="button" id="fullscreen" aria-label="Phóng to trạm 3D" title="Phóng to trạm 3D"><svg><use href="#i-max"/></svg></button>
             </div>
           </div>
           <div class="view-stage" id="view-stage">
-            <canvas id="scene-canvas" aria-label="Trạm 3D gồm robot SCARA, băng tải, camera và vị trí thả"></canvas>
+            <canvas id="scene-canvas" aria-label="Trạm 3D gồm robot SCARA, băng tải, camera, tay đẩy và các khay nhận"></canvas>
             <div class="stage-marker"><span id="stage-lamp"></span><span id="stage-status">CHỜ BẮT ĐẦU</span></div>
             <button type="button" class="button stage-action" id="stage-start"><svg><use href="#i-play"/></svg><span>Chạy tự động</span></button>
             <div class="stage-time"><span>THỜI GIAN CHU KỲ</span><strong id="cycle-clock">0,00 <small>s</small></strong></div>
@@ -164,6 +165,7 @@
                 <button type="button" class="button danger" id="estop"><svg><use href="#i-stop"/></svg><span>Dừng khẩn</span></button>
                 <button type="button" class="button secondary" id="acknowledge" disabled>Khôi phục</button>
               </div>
+              <button type="button" class="button secondary reject-shortcut" id="reject-demo"><svg aria-hidden="true"><use href="#i-play"/></svg>Thử tay đẩy</button>
               <p class="fault-detail" id="fault-detail" aria-live="polite" hidden></p>
             </div>
           </section>
@@ -209,7 +211,9 @@
               <div><dt>Vật đã nhận dạng chờ gắp</dt><dd id="queue-count">0</dd></div>
               <div><dt>Bỏ lỡ lượt gắp · vật xám</dt><dd id="missed-count">0</dd></div>
               <div><dt>Tọa độ vật từ encoder · X</dt><dd id="camera-target">—</dd></div>
-              <div><dt>Sản phẩm lỗi đã loại</dt><dd id="reject-count">0</dd></div>
+              <div><dt>Vật bị đánh dấu loại</dt><dd id="reject-count">0</dd></div>
+              <div><dt>Đã vào khay lỗi</dt><dd id="reject-ejected-count">0</dd></div>
+              <div><dt>Tay đẩy</dt><dd id="reject-pusher-status">Sẵn sàng</dd></div>
             </dl>
             <ol class="event-log" id="event-log" aria-label="Nhật ký sự kiện"><li class="event-placeholder">Chưa có sự kiện.</li></ol>
           </div>
@@ -304,7 +308,7 @@
         <section class="card results-card"><div class="card-head"><div><h2>Xử lý ảnh giả lập &amp; vai trò q4</h2><p>Nhận dạng từ ảnh RGB tổng hợp, không cần camera thật</p></div><svg class="head-icon" aria-hidden="true"><use href="#i-camera"/></svg></div><div class="card-body prose">
           <p>Mỗi chu kỳ tạo một vật chữ nhật hoặc chữ L có vị trí và góc ngẫu nhiên trên băng tải. Ảnh nhìn từ trên có độ phân giải 240 × 200 pixel, với hiệu chuẩn 0,5 mm/pixel. Bộ nhận dạng phân vùng theo màu, tìm miền liên thông lớn nhất, tính tâm và mômen diện tích để ước lượng góc vật. Mômen bậc ba phân biệt hai hướng ngược nhau của vật chữ L; vật chữ nhật có hai hướng tương đương cách nhau 180°.</p>
           <p>Tâm và góc nhận dạng được đưa vào động học ngược. Khay A nhận vật chữ L màu xanh. Khay B nhận vật chữ nhật màu cam. Hai khay có hướng chuẩn 0°. Khi gắp, đầu kẹp khớp hướng vật. Khi di chuyển, khớp q4 xoay để vật về hướng chuẩn trước khi hạ. Liên kết gắp giữ nguyên độ lệch giữa vật và đầu kẹp, nên sai số nhận dạng còn được phản ánh ở sai số góc đặt.</p>
-          <p>Khi phát hiện sản phẩm lỗi, robot giữ nguyên tư thế và bỏ qua lượt gắp. Băng tải đưa vật đã đánh dấu đỏ tới đầu ra rồi tự cấp sản phẩm tiếp theo.</p>
+          <p>Băng tải đưa vật đã đánh dấu đỏ đến tay đẩy. Tay đẩy đưa vật ngang qua máng vào khay lỗi. Robot tiếp tục gắp các vật đạt.</p>
           <p class="formula">ψ = q1 + q2 − q4 · q4 = q1 + q2 − ψ</p>
           <p>Ở chế độ thêm vật, ảnh được chụp khi từng vật đi qua điểm quét. Encoder tiếp tục cập nhật vị trí dọc băng tải. Bộ đếm khay chỉ tăng khi vật được đặt trong ngưỡng 4 mm và 3°. Đây là mô phỏng ảnh tổng hợp, chưa bao gồm nhiễu, che khuất hoặc hiệu chuẩn camera thực tế.</p>
         </div></section>
@@ -316,6 +320,6 @@
     </section>
     <footer class="footer"><span>SCARA LAB <span>·</span> Đồ án EE3065</span><span>Đơn vị hiển thị mm, độ và giây · Mô phỏng học tập</span></footer>
   </main>
-  <script type="module" src="app.mjs?v=buffer-stop"></script>
+  <script type="module" src="app.mjs?v=reject-pusher"></script>
 </body>
 </html>

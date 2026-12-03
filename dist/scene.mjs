@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 import { createWorkspaceOverlay } from './workspace-overlay.mjs';
 import { partOutline, sortingTrays } from './vision.mjs';
-import { ENCODER_PITCH, geometry } from './simulation.mjs?v=buffer-stop';
+import { ENCODER_PITCH, geometry } from './simulation.mjs?v=reject-pusher';
 
 const TAU = Math.PI * 2;
 const INITIAL_Q = [-1.139, 1.643, 0.030, 0.504];
@@ -11,6 +11,7 @@ const VIEWS = {
   workspace: { focus: [0.035, 0.10, 0], azimuth: 0, polar: 0.045, distance: 1.58 },
   camera: { focus: [0.43, 0.16, -0.17], azimuth: 0.70, polar: 0.90, distance: 0.77 },
   buffer: { focus: [0.40, 0.12, -0.158], azimuth: 0.84, polar: 0.59, distance: 0.65 },
+  reject: { focus: [0.101, 0.098, -0.170], azimuth: -2.55, polar: 0.68, distance: 0.55 },
 };
 
 const metal = (color, metallic = 0.38, roughness = 0.42) =>
@@ -256,10 +257,20 @@ function makeBelt(scene, m) {
   plate(belt, structure, length + 0.028, 0.019, 0.156, 0.012, center, 0.075, 0);
   plate(belt, gunmetal, length + 0.010, 0.006, 0.118, 0.008, center, 0.096, 0);
   plate(belt, rubber, length - 0.003, 0.004, 0.109, 0.007, center, 0.103, 0, 0.0005);
+  const exitStart = geometry.rejectStation.x - 0.038;
+  const exitEnd = geometry.rejectStation.x + 0.038;
   for (const z of [-0.065, 0.065]) {
-    plate(belt, steel, length + 0.030, 0.010, 0.014, 0.004, center, 0.097, z, 0.0008);
-    block(belt, blueSteel, length + 0.012, 0.002, 0.0015, center, 0.095, z * 1.115, false);
+    const railSections = z < 0 ? [[minX - 0.015, exitStart], [exitEnd, maxX + 0.015]]
+      : [[minX - 0.015, maxX + 0.015]];
+    for (const [start, end] of railSections) {
+      const middle = (start + end) / 2;
+      plate(belt, steel, end - start, 0.010, 0.014, 0.004, middle, 0.097, z, 0.0008);
+      if (end - start > 0.018) {
+        block(belt, blueSteel, end - start - 0.018, 0.002, 0.0015, middle, 0.095, z * 1.115, false);
+      }
+    }
     for (const x of [minX + 0.012, 0.165, 0.267, 0.372, 0.482, maxX - 0.012]) {
+      if (z < 0 && x > exitStart && x < exitEnd) continue;
       round(belt, black, 0.0024, 0.0017, x, 0.1081, z);
     }
   }
@@ -305,6 +316,60 @@ function makeBelt(scene, m) {
   name.position.set(0.338, 0.084, 0.079);
   belt.add(name);
   return update;
+}
+
+function makeRejectStation(scene, m) {
+  const { x, startY, pushY, chuteY: chuteStartY, binY, binZ } = geometry.rejectStation;
+  const { gunmetal, steel, blueSteel, black, red } = m;
+  const enamel = metal(0x9e303b, 0.25, 0.55);
+  const stand = group(scene, x, 0, -startY);
+  const height = 0.122;
+  const rodAnchor = 0.014;
+  block(stand, blueSteel, 0.047, 0.063, 0.035, 0, 0.058, 0.021);
+  plate(stand, gunmetal, 0.054, 0.004, 0.046, 0.004, 0, 0.027, 0.022);
+  block(stand, enamel, 0.039, 0.026, 0.047, 0, height, 0.036);
+  block(stand, gunmetal, 0.044, 0.030, 0.004, 0, height, rodAnchor);
+  block(stand, steel, 0.042, 0.029, 0.004, 0, height, 0.059);
+  const lamp = round(stand, red, 0.004, 0.003, 0.011, height + 0.014, 0.040);
+
+  const rod = round(stand, steel, 0.0045, 1, 0, height, 0);
+  rod.rotation.x = Math.PI / 2;
+  const paddle = group(stand, 0, height, 0);
+  block(paddle, steel, 0.052, 0.021, 0.005, 0, 0, 0.0035);
+  block(paddle, black, 0.048, 0.017, 0.002, 0, 0, 0.001);
+
+  const chuteEndY = binY - 0.022;
+  const chuteStartHeight = 0.107;
+  const chuteEndHeight = binZ - 0.013;
+  const chuteRun = chuteEndY - chuteStartY;
+  const chuteDrop = chuteStartHeight - chuteEndHeight;
+  const chuteLength = Math.hypot(chuteRun, chuteDrop);
+  const chute = group(scene, x, (chuteStartHeight + chuteEndHeight) / 2, -(chuteStartY + chuteEndY) / 2);
+  chute.rotation.x = -Math.atan2(chuteDrop, chuteRun);
+  block(chute, steel, 0.068, 0.003, chuteLength);
+  for (const side of [-1, 1]) block(chute, enamel, 0.004, 0.012, chuteLength, side * 0.035, 0.004, 0);
+
+  const bin = group(scene, x, binZ - 0.014, -binY);
+  plate(bin, gunmetal, 0.125, 0.005, 0.110, 0.008, 0, -0.006, 0, 0.0008);
+  for (const side of [-1, 1]) {
+    block(bin, enamel, 0.005, 0.024, 0.104, side * 0.059, 0.011, 0);
+    block(bin, blueSteel, 0.013, 0.048, 0.075, side * 0.045, -0.026, -0.005);
+  }
+  block(bin, enamel, 0.120, 0.024, 0.008, 0, 0.011, -0.050);
+  const labelPlate = label('KHAY LỖI', 0.104, { size: 63, color: '#ffe3e1', background: '#762d37' });
+  labelPlate.position.set(0, 0.024, -0.043);
+  labelPlate.rotation.set(-Math.PI / 2, 0, Math.PI);
+  bin.add(labelPlate);
+
+  return (stroke = 0) => {
+    const travel = (pushY - startY) * stroke;
+    const paddleZ = -travel;
+    const rodEnd = paddleZ + 0.005;
+    paddle.position.z = paddleZ;
+    rod.position.z = (rodAnchor + rodEnd) / 2;
+    rod.scale.y = rodAnchor - rodEnd;
+    lamp.visible = stroke > 0;
+  };
 }
 
 function makeBufferMarker(scene) {
@@ -554,6 +619,7 @@ export function createScene(canvas) {
   makePlatform(scene, materials);
   const robot = makeRobot(scene, materials);
   const belt = makeBelt(scene, materials);
+  const updateRejectStation = makeRejectStation(scene, materials);
   const updateBufferMarker = makeBufferMarker(scene);
   const updateBufferStop = makeBufferStop(scene, materials);
   const beam = makeVision(scene, materials);
@@ -562,6 +628,7 @@ export function createScene(canvas) {
   const tracking = makePart(scene, materials);
   const beltPieces = [];
   const placedPieces = [makeWorkpiece(scene, materials), makeWorkpiece(scene, materials)];
+  const rejectedPiece = makeWorkpiece(scene, materials);
   const updateObstaclePosts = makeObstaclePosts(scene);
   let workspace;
 
@@ -616,6 +683,7 @@ export function createScene(canvas) {
 
   function update(state = {}) {
     updateObstaclePosts(state.obstacles);
+    updateRejectStation(state.rejectPusher);
     const buffered = state.feedMode === 'buffered';
     updateBufferMarker(buffered, state.bufferCongested);
     updateBufferStop(buffered, state.bufferStopLift ?? 0);
@@ -653,6 +721,7 @@ export function createScene(canvas) {
     for (const [index, color] of ['cyan', 'orange'].entries()) {
       showPiece(placedPieces[index], state.visionEnabled ? state.placedItems?.findLast(piece => piece.color === color) : null);
     }
+    showPiece(rejectedPiece, state.rejectTrayItem);
     outputs[1].visible = Boolean(state.visionEnabled);
     const target = state.target;
     const monitor = target && [target[0], target[1], target[2]].every(Number.isFinite)

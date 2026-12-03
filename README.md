@@ -38,7 +38,8 @@ Có thể chạy từ terminal bằng `python serve.py`. Để yêu cầu một 
 | Kiểm tra vùng làm việc | Bật **Vùng làm việc** hoặc chọn góc nhìn **Từ trên** | Thấy lỗ quanh đế, biên xa và phần vùng khuyết phía sau. |
 | Chọn nhánh và tránh trụ | Bật **Lập quỹ đạo**, thử lần lượt một trụ, hai trụ và cấu hình chặn hai nhánh | Bảng báo nhánh khả thi, khoảng hở, chỉ số kỳ dị và lý do bị loại. |
 | So sánh điều khiển | Chạy hai lượt với cùng loại vật, tốc độ và tải. Lần lượt chọn **PID + bù trọng lực** và **CTC** | So sánh đồ thị **Bám vật** và sai số tại pha đồng tốc. |
-| Thử xử lý sự cố | Chọn **Sản phẩm lỗi**, **Mất tín hiệu kẹp** hoặc **Dừng khẩn** | Robot giữ vị trí, vật lỗi màu đỏ đi hết băng tải. Khi dừng khẩn, robot và encoder ngừng tiến. |
+| Loại sản phẩm lỗi | Bấm **Thử tay đẩy** khi trạm sẵn sàng, hoặc chọn **Sản phẩm lỗi** rồi bấm **Thử lỗi** | Vật màu đỏ đi tới tay đẩy và được đẩy ngang vào khay lỗi. |
+| Thử xử lý sự cố | Chọn **Mất tín hiệu kẹp** hoặc **Dừng khẩn** | Khi dừng khẩn, robot và encoder ngừng tiến. |
 
 ## 3. Mô hình SCARA, DH và vùng làm việc
 
@@ -118,7 +119,8 @@ flowchart LR
     A["Ảnh nhìn từ trên"] --> B["Tâm, góc, hình dạng, màu"]
     B --> C{"Đúng loại sản phẩm?"}
     C -->|"Có"| D["Encoder cập nhật X"]
-    C -->|"Không"| E["Robot giữ vị trí, vật đi hết băng tải"]
+    C -->|"Không"| E["Băng tải đưa vật đến tay đẩy"]
+    E --> J["Đẩy ngang vào khay lỗi"]
     D --> F["Chọn nhánh IK và đón vật"]
     F --> G["Đồng tốc 0,30 s rồi nâng"]
     G --> H["Căn hướng bằng q4"]
@@ -137,7 +139,9 @@ flowchart LR
 
 Hình dạng và màu phải khớp cùng một khay. Camera đặt ở đầu cấp tại X = 530 mm. Vỏ camera và chân đỡ nằm ngoài vùng quét của robot. Vật đi theo chiều −X, từ đầu cấp qua vùng gắp đến đầu ra tại X = 52 mm.
 
-Khi camera phát hiện sản phẩm lỗi, hệ thống loại vật khỏi hàng đợi, hủy lượt gắp và giữ robot ở tư thế hiện tại. Vật chuyển sang màu đỏ trong cảnh 3D và đi hết băng tải. Sau đó hệ thống tự cấp sản phẩm mới. Bộ đếm của hai khay giữ nguyên trong lượt bỏ qua.
+Khi camera đánh dấu sản phẩm lỗi, vật chuyển đỏ trong cảnh 3D và rời hàng đợi gắp. Băng đưa vật tới trạm tay đẩy ở X = 90 mm. Tay đẩy chuyển động theo +Y để đẩy vật vào khay lỗi bên hông, rồi thu về. Robot vẫn có thể xử lý các vật đạt. Bộ đếm **Đã vào khay lỗi** tăng khi vật tới khay. Bộ đếm **Vật bị đánh dấu loại** bao gồm cả các trường hợp bị loại trong quá trình gắp.
+
+**Thử tay đẩy** cấp một lô ba vật, đánh dấu một vật lỗi và mở góc **Khay lỗi**. Mô phỏng tạm dừng giữa hành trình đẩy. Bấm **Chạy tiếp** để xem vật vào khay và tay đẩy thu về. Có thể mở trực tiếp bài thử bằng cách thêm `?demo=day-loi` vào địa chỉ mô phỏng.
 
 Cảnh 3D đánh dấu đường viền riêng trên mỗi khay và hiển thị vật vừa đặt gần nhất của khay đó.
 
@@ -191,9 +195,9 @@ Với cấu hình đã thử, CTC cho RMS thấp hơn ở ca danh định. Khi x
 
 ## 7. Kiểm chứng bản web
 
-- `node --test` chạy **32 kiểm thử**, bao gồm FK/IK, đồng tốc, giới hạn chuyển động, nhận dạng ảnh, vùng đệm chống bỏ sót, chu kỳ 3 giây và xử lý khi mất áp hoặc bị trụ chặn.
+- `node --test` chạy **34 kiểm thử**, bao gồm FK/IK, đồng tốc, giới hạn chuyển động, nhận dạng ảnh, tay đẩy loại sản phẩm lỗi, vùng đệm chống bỏ sót, chu kỳ 3 giây và xử lý khi mất áp hoặc bị trụ chặn.
 - Chạy bài thử với cấu hình mặc định của giao diện, **CTC, tải 1,5 kg, tay 100%, băng 0,09 m/s**, và hạt giống vật mặc định **3**. Trong **24 lượt đặt đầu tiên**, khay A nhận **9 vật chữ L xanh**, khay B nhận **15 vật chữ nhật cam**. Mô phỏng không ghi nhận vật bị loại hay sự cố. Sai số đặt lớn nhất khoảng **2,56 mm** về vị trí và **0,67°** về hướng.
-- Khi trình diễn, có thể chọn riêng từng loại vật để kiểm tra bộ đếm khay tương ứng. Chọn **Sản phẩm lỗi** và bấm **Thử lỗi** trước khi gắp để quan sát robot giữ vị trí trong lúc vật đi hết băng tải.
+- Khi trình diễn, có thể chọn riêng từng loại vật để kiểm tra bộ đếm khay tương ứng. Bấm **Thử tay đẩy** để quan sát việc loại vật lỗi sang khay riêng.
 
 | Tệp | Vai trò |
 |---|---|

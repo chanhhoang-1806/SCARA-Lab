@@ -1,8 +1,8 @@
-import { createSimulation, FAST_CYCLE_TIME } from './simulation.mjs?v=buffer-stop';
+import { createSimulation, FAST_CYCLE_TIME } from './simulation.mjs?v=reject-pusher';
 import { createTelemetry } from './telemetry.mjs';
 import { workspaceBounds } from './workspace.mjs';
 import { createPlanningPanel } from './planning-panel.mjs';
-import { createVisionPanel } from './vision-panel.mjs';
+import { createVisionPanel } from './vision-panel.mjs?v=reject-pusher';
 
 const $ = (id) => document.getElementById(id);
 const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'buffered' });
@@ -19,6 +19,7 @@ const productCount = $('product-count');
 const feedMode = $('feed-mode');
 const bufferFocus = $('buffer-focus');
 const bufferDemo = $('buffer-demo');
+const rejectDemo = $('reject-demo');
 const bufferPrev = $('buffer-prev');
 const bufferNext = $('buffer-next');
 const bufferPageSize = 24;
@@ -41,7 +42,7 @@ const format = (value, digits = 0) => formats[digits].format(value);
 const phaseNames = {
   ready: ['Chờ lệnh', -1],
   feeding: ['Chờ vật vào vùng đón', -1],
-  bypass: ['Cho sản phẩm lỗi đi qua', -1],
+  bypass: ['Đưa sản phẩm lỗi tới tay đẩy', -1],
   transit: ['Di chuyển tới băng', 0],
   approach: ['Hạ đầu gắp', 0],
   tracking: ['Đồng tốc với vật', 1],
@@ -56,11 +57,14 @@ const objectNames = {
   placed: 'Đã đặt vào khay', rejected: 'Sản phẩm lỗi',
 };
 const jointLegend = $('trace-legend').innerHTML;
-const showCongestionDemo = new URLSearchParams(location.search).get('demo') === 'un-tac';
+const demo = new URLSearchParams(location.search).get('demo');
+const showCongestionDemo = demo === 'un-tac';
+const showRejectDemo = demo === 'day-loi';
 let lastEvent = null;
 let scene = null;
-let selectedView = location.hash === '#buffer' || showCongestionDemo ? 'buffer' : 'overview';
+let selectedView = showRejectDemo ? 'reject' : location.hash === '#buffer' || showCongestionDemo ? 'buffer' : 'overview';
 let pauseAtCongestion = false;
+let rejectDemoCount = null;
 let bufferPage = 0;
 let lastBufferView = '';
 let workspaceVisible = false;
@@ -165,7 +169,7 @@ function renderUI() {
     button.disabled = alarm || batchComplete;
   }
   write($('control-description'), notice || (state.running
-    ? (bypassing ? 'Robot giữ vị trí. Băng tải đưa sản phẩm lỗi tới đầu ra.' : 'Chu kỳ tự động đang chạy.')
+    ? (bypassing ? 'Băng tải đưa sản phẩm lỗi tới tay đẩy.' : 'Chu kỳ tự động đang chạy.')
     : alarm ? 'Khôi phục liên động để chạy tiếp.'
       : batchComplete ? 'Đã xử lý hết lô. Thêm sản phẩm để chạy tiếp.' : 'Khởi động chu kỳ gắp tự động.'));
   feedMode.disabled = !ready;
@@ -180,6 +184,7 @@ function renderUI() {
   write(stopStatus, stopLift >= 1 ? 'Tấm chặn đang giữ vật'
     : stopLift > 0 ? 'Tấm chặn đang nâng' : 'Tấm chặn đang hạ');
   bufferDemo.disabled = alarm || pauseAtCongestion;
+  rejectDemo.disabled = alarm || rejectDemoCount !== null || !(ready || batchComplete);
   write($('buffer-condition'), congested ? 'ÙN TẮC VÙNG ĐỆM · Hàng chờ đã đầy.'
     : pauseAtCongestion ? 'Đang cấp 12 vật để tạo cảnh ùn tắc.'
       : 'Vật chờ trước vạch nhả. Robot xong lượt gắp mới nhả vật đầu hàng.');
@@ -233,6 +238,8 @@ function renderUI() {
   }
   write($('missed-count'), format(state.missed));
   write($('reject-count'), format(state.rejected));
+  write($('reject-ejected-count'), format(state.rejectEjected));
+  write($('reject-pusher-status'), state.rejectPusher > 0 ? 'Đang chạy chu kỳ đẩy' : 'Sẵn sàng');
   write($('camera-target'), state.camera?.accepted && !state.vacuumOn && state.object.status === 'tracked'
     ? format(state.target[0] * 1000, 1) + ' mm' : '—');
   renderEvents();
@@ -263,6 +270,7 @@ function refresh() {
 function toggleRun() {
   notice = '';
   pauseAtCongestion = false;
+  rejectDemoCount = null;
   if (state.running) sim.pause();
   else if (!state.liveFeed && state.elapsed === 0) {
     if (productCount.reportValidity()) addProducts();
@@ -293,16 +301,32 @@ function startCongestionDemo() {
   }
   if (!state.running) sim.start();
   pauseAtCongestion = state.running;
+  rejectDemoCount = null;
   notice = '';
   chooseView('buffer');
   refresh();
 }
 bufferDemo.addEventListener('click', startCongestionDemo);
 
+function startRejectDemo() {
+  if (state.running || state.fault || rejectDemoCount !== null || (state.liveFeed && !state.batchComplete)) return;
+  if (!state.liveFeed) sim.configure({ feedMode: 'buffered', visionEnabled: true, visionShape: 'mixed' });
+  if (!sim.addProducts(3)) return;
+  sim.inject('reject');
+  pauseAtCongestion = false;
+  rejectDemoCount = state.running ? state.rejectEjected : null;
+  notice = '';
+  chooseView('reject');
+  $('view-title').scrollIntoView({ block: 'nearest' });
+  refresh();
+}
+rejectDemo.addEventListener('click', startRejectDemo);
+
 $('reset').addEventListener('click', () => {
   if (!sim.reset()) return;
   bufferPage = 0;
   pauseAtCongestion = false;
+  rejectDemoCount = null;
   notice = '';
   lastFrame = null;
   telemetry.clear();
@@ -432,7 +456,7 @@ $('download-trace').addEventListener('click', () => telemetry.download());
 
 async function loadView() {
   try {
-    const { createScene } = await import('./scene.mjs?v=buffer-stop');
+    const { createScene } = await import('./scene.mjs?v=reject-pusher');
     scene = createScene($('scene-canvas'));
     setWorkspaceVisible(workspaceVisible);
     chooseView(selectedView);
@@ -460,6 +484,12 @@ function animate(now) {
       notice = 'Đã tạm dừng ở cảnh ùn tắc. Bấm Chạy tiếp để quan sát lần nhả tiếp theo.';
       $('buffer-guide').scrollIntoView({ block: 'start' });
     } else if (pauseAtCongestion && !state.running) pauseAtCongestion = false;
+    if (rejectDemoCount !== null && state.rejectPusher >= 0.92 && state.rejectEjected === rejectDemoCount) {
+      sim.pause();
+      rejectDemoCount = null;
+      notice = 'Đã tạm dừng lúc tay đẩy đang đưa vật lỗi ra khỏi băng. Bấm Chạy tiếp để hoàn tất.';
+      stage.scrollIntoView({ block: 'nearest' });
+    } else if (rejectDemoCount !== null && (!state.running || state.rejectEjected > rejectDemoCount)) rejectDemoCount = null;
     telemetry.push(state);
     if (state.elapsed > .08) $('download-trace').disabled = false;
     draw();
@@ -494,4 +524,5 @@ if (location.hash === '#workspace') {
 if (location.hash === '#planning') requestAnimationFrame(openPlanner);
 loadView();
 if (showCongestionDemo) startCongestionDemo();
+if (showRejectDemo) startRejectDemo();
 requestAnimationFrame(animate);

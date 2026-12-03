@@ -1,7 +1,7 @@
 import { obstacleClearance } from './collision.mjs';
 import { sampleSCurve } from './trajectory.mjs';
 import { cameraScanX, workpieceFeedX, generateWorkpiece, renderCameraFrame, analyzeCameraFrame,
-  orientationError, sortingTrays } from './vision.mjs?v=buffered-cycle';
+  orientationError, partOutline, sortingTrays } from './vision.mjs?v=buffered-cycle';
 
 const ZERO = Object.freeze([0, 0, 0, 0]);
 const RAD = Math.PI / 180;
@@ -37,6 +37,7 @@ export const geometry = Object.freeze({
   beltDirection: -1,
   bufferX: BUFFER_X,
   bufferStopX: BUFFER_STOP_X,
+  rejectStation: Object.freeze({ x: 0.090, startY: 0.089, pushY: 0.235, chuteY: 0.202, binY: 0.283, binZ: 0.090 }),
   visionMount: Object.freeze({
     scanX: cameraScanX,
     scanY: 0.15,
@@ -51,12 +52,15 @@ export const geometry = Object.freeze({
   }),
 });
 
-const { H0, L1, L2, L4, lower, upper, objectStart, place, home, beltInlet, beltOutlet, beltDirection } = geometry;
+const { H0, L1, L2, L4, lower, upper, objectStart, place, home, beltInlet, beltOutlet, beltDirection, rejectStation } = geometry;
 const PICK_ENTRY_X = 0.39;
 const PICK_EXIT_X = 0.16;
 const FEED_SPACING = 0.060;
 const BUFFER_CAPACITY = 1 + Math.floor((cameraScanX - BUFFER_X) / FEED_SPACING);
 const nearBufferStop = ({ x }) => Math.abs(x - BUFFER_STOP_X) < BUFFER_STOP_CLEARANCE;
+const REJECT_PUSH_TIME = 0.22;
+const REJECT_RETURN_TIME = 0.16;
+const REJECT_DURATION = REJECT_PUSH_TIME + REJECT_RETURN_TIME;
 const NO_PICK_PLANNING = { selected: null, candidates: [] };
 const VELOCITY_LIMIT = [2.5, 3, 0.4, 3.5];
 const ACCELERATION_LIMIT = [12, 15, 4, 18];
@@ -80,6 +84,7 @@ export const obstaclePresets = Object.freeze({
 });
 
 const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value));
+const smoothStep = (value) => value * value * (3 - 2 * value);
 const wrap = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
 const inside = (q) => q.every((value, i) => value >= lower[i] - EPS && value <= upper[i] + EPS);
 const angularTravel = (q, p) => Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]) + Math.abs(q[3] - p[3]);
@@ -523,6 +528,7 @@ export function createSimulation(initial = {}) {
     feedMode: initial.feedMode === 'buffered' ? 'buffered' : 'free',
     compactCycle: false, lastCycleDuration: null,
     picked: 0, placed: 0, rejected: 0, encoder: 0, beltTravel: 0, events: [],
+    rejectPusher: 0, rejectEjected: 0, rejectTrayItem: null,
     fault: null, jogging: false,
     visionEnabled: initial.visionEnabled === true, visionSeed: (initial.visionSeed ?? 137) >>> 0,
     visionShape: 'mixed', bins: { cyan: 0, orange: 0 }, placedItems: [], placementError: null,
@@ -548,6 +554,7 @@ export function createSimulation(initial = {}) {
   let pendingTime = 0;
   let vacuumPending = false;
   let rejectPending = false;
+  let rejectMotion = null;
   let captured = false;
   let released = false;
   let started = false;
@@ -661,10 +668,11 @@ export function createSimulation(initial = {}) {
     rejectPending = false;
     item.camera = { ...(reading ?? item), frame, accepted, encoder: state.encoder };
     item.scanX = item.x;
+    item.heldTravel = 0;
     item.status = accepted ? 'tracked' : 'rejected';
     if (!accepted) {
       state.rejected += 1;
-      log('reject', 'Sản phẩm #' + item.id + ' lỗi sẽ trôi tới đầu ra.', 'warn');
+      log('reject', 'Sản phẩm #' + item.id + ' lỗi sẽ đi đến tay đẩy.', 'warn');
     }
     if (state.phase === 'feeding') state.camera = item.camera;
   }
@@ -675,19 +683,68 @@ export function createSimulation(initial = {}) {
     log('missed', 'Sản phẩm #' + item.id + ' vượt cửa sổ gắp hoặc không có quỹ đạo kịp thời.', 'warn');
   }
 
+  function beginRejectPush(item) {
+    const cos = Math.cos(item.yaw);
+    const sin = Math.sin(item.yaw);
+    const contactOffset = -Math.min(...partOutline(item.shape).map(([x, y]) => x * sin + y * cos)) + 0.0006;
+    item.x = rejectStation.x;
+    rejectMotion = { item, contactOffset, elapsed: 0, y: item.y, z: item.z };
+    log('rejectPush', 'Tay đẩy đang loại sản phẩm #' + item.id + '.');
+  }
+
+  function advanceRejectPush(dt) {
+    if (!rejectMotion) return;
+    rejectMotion.elapsed += dt;
+    const { item, contactOffset, elapsed, y, z } = rejectMotion;
+    const outward = smoothStep(clamp(elapsed / REJECT_PUSH_TIME, 0, 1));
+    const inward = smoothStep(clamp((elapsed - REJECT_PUSH_TIME) / REJECT_RETURN_TIME, 0, 1));
+    state.rejectPusher = outward * (1 - inward);
+    const headY = rejectStation.startY + (rejectStation.pushY - rejectStation.startY) * outward;
+    const pushedY = Math.max(y, headY + contactOffset);
+    item.y = pushedY + (rejectStation.binY - pushedY) * inward;
+    const slide = clamp((item.y - rejectStation.chuteY) / (rejectStation.binY - rejectStation.chuteY), 0, 1);
+    item.z = z + (rejectStation.binZ - z) * slide;
+    if (elapsed < REJECT_DURATION - EPS) return;
+
+    Object.assign(item, { y: rejectStation.binY, z: rejectStation.binZ, visible: false });
+    state.rejectPusher = 0;
+    state.rejectTrayItem = { ...item, visible: true };
+    state.rejectEjected += 1;
+    const index = state.beltItems.indexOf(item);
+    if (index >= 0) state.beltItems.splice(index, 1);
+    rejectMotion = null;
+    log('rejectEjected', 'Sản phẩm #' + item.id + ' đã vào khay loại.', 'success');
+  }
+
   function advanceProducts(displacement) {
     const buffered = state.feedMode === 'buffered';
     let previousX = !captured && isOnBelt(state.object) ? state.object.x : -Infinity;
+    let spacingAtPusher = false;
     for (const item of state.beltItems) {
-      if (buffered) {
+      if (item === rejectMotion?.item) {
+        if (rejectMotion.elapsed < REJECT_PUSH_TIME) {
+          previousX = item.x;
+          spacingAtPusher = true;
+        }
+        continue;
+      }
+      if (buffered || spacingAtPusher) {
         const gate = item.status === 'rejected' ? -Infinity : BUFFER_X;
-        const limit = Math.max(gate, previousX + FEED_SPACING);
+        const limit = Math.max(buffered ? gate : -Infinity, previousX + FEED_SPACING);
+        const unimpededX = item.x + displacement;
         // A held zone does not move its product with the independently driven pick belt.
-        item.x = Math.min(item.x, Math.max(item.x + displacement, limit));
-        previousX = item.x;
+        item.x = Math.min(item.x, Math.max(unimpededX, limit));
+        // The encoder advances even when a piece waits behind the pusher.
+        if (!buffered && item.status === 'tracked') item.heldTravel = (item.heldTravel ?? 0) + item.x - unimpededX;
       } else item.x += displacement;
       if (item.status === 'incoming' && item.x <= cameraScanX) scanProduct(item);
+      if (item.status === 'rejected' && item.x <= rejectStation.x + EPS) {
+        item.x = rejectStation.x;
+        if (!rejectMotion) beginRejectPush(item);
+        spacingAtPusher = true;
+      }
       if (item.status === 'tracked' && item.x < PICK_EXIT_X) missProduct(item);
+      previousX = item.x;
     }
     // Products are spaced in order of insertion, with the outlet on the −X side.
     while (state.beltItems[0]?.x < beltOutlet) state.beltItems.shift();
@@ -717,9 +774,10 @@ export function createSimulation(initial = {}) {
       if (buffered && item.x > BUFFER_X + EPS) return;
       if (!buffered && conveyorArrival(item.x, PICK_ENTRY_X, state.beltSpeed) > FAST_MAX_TOUCH) return;
       if (!buffered && item.nextPlanX !== undefined && item.x > item.nextPlanX) continue;
+      const heldTravel = item.heldTravel ?? 0;
       const x = buffered ? item.x + item.camera.x - item.scanX
-        : item.camera.x + beltDirection * (state.encoder - item.camera.encoder) * ENCODER_PITCH;
-      const camera = buffered ? { ...item.camera, trackingX: x, encoder: state.encoder } : item.camera;
+        : item.camera.x + beltDirection * (state.encoder - item.camera.encoder) * ENCODER_PITCH + heldTravel;
+      const camera = buffered || heldTravel > EPS ? { ...item.camera, trackingX: x, encoder: state.encoder } : item.camera;
       const pickPose = [x, camera.y, camera.z, camera.yaw];
       const placePose = state.visionEnabled ? sortingTrays[camera.color].pose : place;
       const settings = { ...state, pickPose, placePose };
@@ -827,10 +885,12 @@ export function createSimulation(initial = {}) {
     beltTravel = 0;
     vacuumPending = false;
     rejectPending = false;
+    rejectMotion = null;
     started = false;
     hasPickCycle = false;
     Object.assign(state, { running: false, elapsed: 0, cycle: 1, cycleCount: 0, picked: 0, placed: 0, rejected: 0,
       encoder: 0, beltTravel: 0, armSpeed, baseArmSpeed: armSpeed, pendingArmSpeed: null, fault: null, events: [],
+      rejectPusher: 0, rejectEjected: 0, rejectTrayItem: null,
       liveFeed: false, pendingProducts: 0, batchComplete: false, beltItems: [], missed: 0,
       lastCycleDuration: null,
       bins: { cyan: 0, orange: 0 }, placedItems: [] });
@@ -935,12 +995,12 @@ export function createSimulation(initial = {}) {
     }
     if (state.camera) state.camera.accepted = false;
     if (alreadyRejected) state.object.status = 'rejected';
-    else rejectObject('Phát hiện sản phẩm lỗi. Robot bỏ qua và băng tải đưa vật tới đầu ra.');
+    else rejectObject('Phát hiện sản phẩm lỗi. Robot bỏ qua và băng tải đưa vật tới tay đẩy.');
 
     // Cancel the pick and hold the robot at its current simulated pose.
     plan = null;
     integral = [...ZERO];
-    const duration = conveyorArrival(state.workpiece.x, beltOutlet, state.beltSpeed);
+    const duration = conveyorArrival(state.workpiece.x, rejectStation.x, state.beltSpeed) + REJECT_DURATION;
     Object.assign(state, {
       phase: 'bypass', phaseIndex: -1, duration, phaseTimes: [0, duration],
       target: null, queueLength: 0, touchTime: null, captureTime: null, releaseTime: null,
@@ -962,7 +1022,9 @@ export function createSimulation(initial = {}) {
     const source = [startX, startY, startZ, startYaw];
     const [x, y, z, yaw] = conveyorPose(state.beltSpeed, state.time, source);
     if (state.phase === 'bypass') {
-      Object.assign(object, { x, visible: state.time < state.duration - EPS });
+      if (!object.visible || rejectMotion?.item === object) return;
+      object.x = x;
+      if (x <= rejectStation.x + EPS && !rejectMotion) beginRejectPush(object);
       return;
     }
     Object.assign(object, { x, y, z, yaw, visible: x >= beltOutlet - EPS });
@@ -1096,10 +1158,8 @@ export function createSimulation(initial = {}) {
       if (nextRef) updateTelemetry(nextRef);
       if (state.phase !== 'feeding') updateObject();
       if (nextRef) updateEvents(nextRef);
-      else if (state.phase === 'bypass' && !state.object.visible) {
-        log('bypassExit', 'Sản phẩm lỗi đã đi hết băng tải.');
-      }
       if (state.liveFeed) advanceProducts(beltDirection * state.beltSpeed * h);
+      advanceRejectPush(h);
     }
     return state;
   }
@@ -1200,7 +1260,7 @@ export function createSimulation(initial = {}) {
     if (kind === 'reject') {
       if (!captured && ['incoming', 'tracked'].includes(state.object.status)) {
         if (state.liveFeed) {
-          rejectObject('Vật đang nhắm tới bị đánh dấu lỗi và tiếp tục đi trên băng tải.');
+          rejectObject('Vật đang nhắm tới bị đánh dấu lỗi và sẽ đi đến tay đẩy.');
           state.beltItems.push(state.object);
           state.beltItems.sort((a, b) => a.x - b.x);
           if (state.camera) state.camera.accepted = false;

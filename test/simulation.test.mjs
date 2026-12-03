@@ -254,6 +254,7 @@ test('adding product keeps the ongoing trajectory and moves physical pieces unde
   assert.ok(state.beltItems.some((item) => item.status === 'rejected'));
   advance(sim, 50);
   assert.equal(state.placed + state.rejected + state.missed, 8);
+  assert.equal(state.rejectEjected, 1);
   assert.equal(state.fault, null);
   assert.equal(state.batchComplete, true);
 });
@@ -363,7 +364,7 @@ test('emergency stop freezes the encoder and robot until reset and restart', () 
   assert.equal(state.placed, 1);
 });
 
-test('rejecting a detected product cancels the approach and lets the belt carry it out', () => {
+test('rejecting a detected product cancels the approach and ejects it into the reject tray', () => {
   const rejected = createSimulation();
   assert.ok(rejected.start());
   const { state } = rejected;
@@ -373,31 +374,100 @@ test('rejecting a detected product cancels the approach and lets the belt carry 
   const pose = [...state.q];
   const part = state.object;
   const startX = part.x;
+  const startY = part.y;
   const encoder = state.encoder;
   assert.ok(rejected.inject('reject'));
   assert.equal(state.camera.accepted, false);
   assert.equal(state.phase, 'bypass');
   assert.equal(state.queueLength, 0);
   assert.equal(state.target, null);
-  const steps = Math.floor((state.duration - state.time) / .002);
-  for (let i = 0; i < steps; i += 1) {
+  let pushedSideways = false;
+  for (let i = 0; i < 6000 && state.rejectEjected === 0; i += 1) {
     rejected.tick(.002);
     assert.deepEqual(state.q, pose);
     assert.equal(state.vacuumOn, false);
+    if (state.rejectPusher > 0 && part.y > startY + .030) {
+      close(part.x, geometry.rejectStation.x);
+      pushedSideways = true;
+    }
   }
   assert.ok(state.encoder > encoder);
   assert.ok(part.x < startX);
-  for (let i = 0; i < 3 && part.visible; i += 1) rejected.tick(.002);
-  assert.equal(part.visible, false);
-  close(part.x, geometry.beltOutlet);
+  assert.ok(pushedSideways);
+  assert.equal(state.rejectEjected, 1);
+  close(state.rejectTrayItem.x, geometry.rejectStation.x);
+  close(state.rejectTrayItem.y, geometry.rejectStation.binY);
+  close(state.rejectTrayItem.z, geometry.rejectStation.binZ);
   assert.equal(state.rejected, 1);
   assert.equal(state.picked, 0);
   assert.equal(state.placed, 0);
-  assert.equal(state.events.filter(({ kind }) => kind === 'bypassExit').length, 1);
+  assert.equal(state.events.filter(({ kind }) => kind === 'rejectEjected').length, 1);
   if (state.cycle === 1) rejected.tick(.01);
   advance(rejected, state.releaseTime + 0.05 - state.time);
   assert.ok(state.cycle >= 2);
   assert.equal(state.placed, 1);
+});
+
+test('the reject pusher pauses mid-stroke and clears rejected products in either feed mode', () => {
+  for (const feedMode of ['buffered', 'free']) {
+    const sim = createSimulation({ feedMode, visionEnabled: true, visionSeed: 3 });
+    const { state } = sim;
+    assert.ok(sim.inject('reject'));
+    assert.ok(sim.addProducts(5));
+    let product;
+    for (let i = 0; i < 1100 && state.rejectPusher < .5; i += 1) {
+      sim.tick(.01);
+      product ??= state.beltItems.find(({ status }) => status === 'rejected');
+    }
+    assert.ok(product);
+    assert.ok(state.rejectPusher >= .5);
+    assert.ok(product.y > geometry.visionMount.scanY + .01);
+    assert.equal(state.rejected, 1);
+    assert.equal(state.rejectEjected, 0);
+    assert.equal(state.rejectTrayItem, null);
+    assert.ok(sim.pause());
+    const snapshot = [state.rejectPusher, product.x, product.y, product.z, state.encoder];
+    advance(sim, .5);
+    assert.deepEqual([state.rejectPusher, product.x, product.y, product.z, state.encoder], snapshot);
+    assert.ok(sim.start());
+    advance(sim, 35);
+    assert.equal(state.rejectPusher, 0);
+    assert.equal(state.rejectEjected, 1);
+    assert.equal(state.rejectTrayItem.id, product.id);
+    assert.equal(state.rejectTrayItem.status, 'rejected');
+    close(state.rejectTrayItem.y, geometry.rejectStation.binY);
+    assert.ok(state.placed > 0);
+    assert.equal(state.placed + state.missed + state.rejected, 5);
+    assert.equal(state.bins.cyan + state.bins.orange, state.placed);
+    assert.equal(state.fault, null);
+    assert.equal(state.batchComplete, true);
+    assert.ok(sim.reset());
+    assert.equal(state.rejectPusher, 0);
+    assert.equal(state.rejectEjected, 0);
+    assert.equal(state.rejectTrayItem, null);
+  }
+});
+
+test('consecutive rejects at maximum belt speed keep following products aligned with encoder tracking', () => {
+  const sim = createSimulation({ feedMode: 'free', visionEnabled: true, visionSeed: 3 });
+  const { state } = sim;
+  assert.ok(sim.configure({ speed: .14 }));
+  assert.ok(sim.inject('reject'));
+  assert.ok(sim.addProducts(12));
+  let injected = 1;
+  for (let i = 0; i < 3500 && state.running; i += 1) {
+    sim.tick(.01);
+    if (injected < 3 && state.rejected === injected) {
+      assert.ok(sim.inject('reject'));
+      injected += 1;
+    }
+  }
+  assert.equal(state.rejectEjected, 3);
+  assert.equal(state.rejected, 3);
+  assert.equal(state.fault, null);
+  assert.ok(state.placed > 0);
+  assert.equal(state.placed + state.missed + state.rejectEjected, 12);
+  assert.equal(state.batchComplete, true);
 });
 
 test('vacuum failure cannot count as an accepted placement', () => {

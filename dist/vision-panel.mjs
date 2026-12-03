@@ -81,7 +81,7 @@ export function createVisionPanel({ onConfigure }) {
       + ' · góc vàng là hướng vật nhận dạng' : 'Ảnh camera giả lập');
     write('vision-motion', !enabled ? 'Bật nhận dạng ở trạng thái sẵn sàng.'
       : !camera ? 'Camera sẽ nhận dạng vật khi đi qua điểm quét.'
-        : !accepted ? 'Robot bỏ qua vật lỗi để băng tải đưa vật tới đầu ra.'
+        : !accepted ? 'Vật lỗi đi tới tay đẩy để vào khay lỗi bên hông.'
         : state.vacuumOn ? 'q4 đang căn hướng vật về 0° trước khi hạ vào khay.'
           : state.object.status === 'placed' ? 'Đã kiểm tra vị trí và góc đặt trong khay.'
             : 'Tâm và góc từ ảnh được dùng để lập quỹ đạo gắp.');

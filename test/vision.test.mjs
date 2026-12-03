@@ -98,15 +98,16 @@ test('defective products cannot increment either sorting tray and vision control
     assert.deepEqual(state.q, pose);
     assert.equal(state.vacuumOn, false);
   }
-  assert.ok(state.object.x >= geometry.beltOutlet && state.object.x < geometry.beltOutlet + .003);
-  assert.equal(state.object.visible, true);
+  assert.ok(Math.abs(state.object.x - geometry.rejectStation.x) < .003);
+  assert.ok(state.object.y > geometry.rejectStation.pushY);
   assert.equal(state.placed, 0);
   assert.deepEqual(state.bins, { cyan: 0, orange: 0 });
   assert.equal(state.rejected, 1);
   for (let i = 0; i < 1000 && state.placed === 0; i += 1) sim.tick(.01);
   assert.equal(state.cycle, 2);
   assert.equal(state.placed, 1);
-  assert.ok(state.events.some(({ kind }) => kind === 'bypassExit'));
+  assert.equal(state.rejectEjected, 1);
+  assert.ok(state.events.some(({ kind }) => kind === 'rejectEjected'));
   assert.ok(sim.pause());
   assert.ok(sim.reset());
   assert.ok(sim.configure({ visionShape: 'l', visionSeed: 200 }));
