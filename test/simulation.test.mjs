@@ -267,7 +267,9 @@ test('buffered feeding holds products and places every piece in three-second cyc
     const startedCycles = new Map();
     let heldAtGate = false;
     let observedCongestion = false;
+    let passedLoweredStop = false;
     assert.equal(state.bufferCongested, false);
+    assert.equal(state.bufferStopLift, 0);
     for (let i = 0; i < 3500 && state.running; i += 1) {
       if (state.captureTime !== null) {
         startedCycles.set(state.cycle, state.duration);
@@ -280,11 +282,17 @@ test('buffered feeding holds products and places every piece in three-second cyc
         observedCongestion = true;
         assert.ok(state.pendingProducts > 0);
         close(state.beltItems[0].x, geometry.bufferX);
+        if (state.object.status === 'held') close(state.bufferStopLift, 1);
+      }
+      if (state.object.status === 'tracked' && Math.abs(state.object.x - geometry.bufferStopX) < 0.01) {
+        passedLoweredStop = true;
+        close(state.bufferStopLift, 0);
       }
       sim.tick(.01);
     }
     assert.equal(heldAtGate, true);
     assert.equal(observedCongestion, true);
+    assert.equal(passedLoweredStop, true);
     assert.equal(state.bufferCongested, false);
     assert.deepEqual([...startedCycles.values()], Array(7).fill(3));
     assert.equal(state.lastCycleDuration, 3);

@@ -12,6 +12,9 @@ const NORMAL_SPEED = 0.09;
 const MIN_ARM_SPEED = 0.80;
 const MAX_ARM_SPEED = 1.25;
 const BUFFER_X = 0.385;
+const BUFFER_STOP_X = BUFFER_X - 0.027;
+const BUFFER_STOP_RISE_DISTANCE = 0.015;
+const BUFFER_STOP_CLEARANCE = 0.034;
 const GUIDED_YAW_LIMIT = 35;
 export const FAST_CYCLE_TIME = 3;
 const FAST_DWELL = 0.10;
@@ -33,6 +36,7 @@ export const geometry = Object.freeze({
   beltOutlet: 0.052,
   beltDirection: -1,
   bufferX: BUFFER_X,
+  bufferStopX: BUFFER_STOP_X,
   visionMount: Object.freeze({
     scanX: cameraScanX,
     scanY: 0.15,
@@ -52,6 +56,7 @@ const PICK_ENTRY_X = 0.39;
 const PICK_EXIT_X = 0.16;
 const FEED_SPACING = 0.060;
 const BUFFER_CAPACITY = 1 + Math.floor((cameraScanX - BUFFER_X) / FEED_SPACING);
+const nearBufferStop = ({ x }) => Math.abs(x - BUFFER_STOP_X) < BUFFER_STOP_CLEARANCE;
 const NO_PICK_PLANNING = { selected: null, candidates: [] };
 const VELOCITY_LIMIT = [2.5, 3, 0.4, 3.5];
 const ACCELERATION_LIMIT = [12, 15, 4, 18];
@@ -523,6 +528,14 @@ export function createSimulation(initial = {}) {
     visionShape: 'mixed', bins: { cyan: 0, orange: 0 }, placedItems: [], placementError: null,
     get pendingVacuum() { return vacuumPending; },
     get onBeltCount() { return this.beltItems.length + Number(!captured && isOnBelt(this.object)); },
+    get bufferStopLift() {
+      if (!this.liveFeed || this.feedMode !== 'buffered') return 0;
+      const front = this.beltItems.find(({ status, x }) => status === 'tracked' && x >= BUFFER_X - EPS);
+      if (!front || front.x >= BUFFER_X + BUFFER_STOP_RISE_DISTANCE) return 0;
+      if ((!captured && isOnBelt(this.object) && nearBufferStop(this.object))
+          || this.beltItems.some(item => item.status === 'rejected' && nearBufferStop(item))) return 0;
+      return Math.min(1, 1 - (front.x - BUFFER_X) / BUFFER_STOP_RISE_DISTANCE);
+    },
     get bufferCongested() {
       if (this.feedMode !== 'buffered' || this.pendingProducts === 0) return false;
       const queued = this.beltItems.filter(({ status, x }) => status === 'tracked' && x >= BUFFER_X - EPS && x <= cameraScanX + EPS);

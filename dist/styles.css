@@ -112,6 +112,8 @@ h1 { font-size: clamp(2.1rem, 3.35vw, 3.25rem); line-height: 1.04; letter-spacin
 .buffer-queue-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
 .buffer-queue-head h3, .buffer-queue-head p { margin: 0; font-size: .81rem; }
 .buffer-queue-head p { color: #675442; }
+.buffer-queue-head .buffer-stop-state { margin-left: auto; padding: 2px 7px; border: 1px solid #d4dadb; border-radius: 4px; background: #f4f7f7; color: #435a64; font-weight: 650; }
+.buffer-stop-state[data-raised="true"] { border-color: #8cc1cd; background: #dff5fa; color: #235665; }
 .buffer-queue-items { display: flex; flex-wrap: wrap; gap: 5px; padding: 0; margin: 7px 0 0; list-style: none; }
 .buffer-queue-items:empty { margin: 0; }
 .buffer-queue-items li { display: grid; place-items: center; min-width: 28px; min-height: 26px; padding: 2px 5px; border: 1px solid #b6a78d; border-radius: 5px; background: #f5eddf; color: #553a25; font-size: .76rem; font-weight: 700; font-variant-numeric: tabular-nums; }

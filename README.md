@@ -155,6 +155,8 @@ Trước mỗi lượt gắp, hệ thống cộng số vật còn có thể gắ
 
 **Thử ùn tắc** thêm 12 vật và mở góc cận cảnh. Khi cả ba vị trí chờ ở vạch nhả đã đầy và còn vật chờ cấp, đoạn băng và các ô tương ứng chuyển đỏ. Mô phỏng tạm dừng khi robot đang giữ một vật và vùng đệm đầy. Bấm **Chạy tiếp** để quan sát vật đầu hàng đi vào vùng gắp sau khi robot kết thúc lượt hiện tại.
 
+Tấm chặn trong suốt nhô lên ở đầu vùng đệm khi vật tiến đến vị trí chờ. Tấm hạ xuống dưới mặt băng để vật đã được nhả hoặc sản phẩm lỗi đi qua. Góc **Xem cận cảnh** cho thấy tấm chặn và hàng vật phía sau.
+
 Quỹ đạo rút gọn ghép chuyển động ngang và đứng. Bước tiếp cận kết thúc ở vận tốc băng. Khi chuyển tới khay, đầu gắp nâng và hạ liên tục trong cùng một chặng. Bộ lập quỹ đạo chỉ chấp nhận chu kỳ **3,00 s** khi quỹ đạo đạt giới hạn vị trí, vận tốc, gia tốc, mô-men hoặc lực và khoảng hở. Vùng đệm có thể kéo dài lượt gắp khi cấu hình cần thêm thời gian. Khi chọn **S-curve** ở chế độ cấp tự do, đoạn trở về tư thế chờ dùng S-curve và các đoạn nối với pha bám băng dùng đa thức bậc năm.
 
 ## 5. Lập quỹ đạo và chọn nhánh khuỷu

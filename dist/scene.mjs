@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 import { createWorkspaceOverlay } from './workspace-overlay.mjs';
 import { partOutline, sortingTrays } from './vision.mjs';
-import { ENCODER_PITCH, geometry } from './simulation.mjs?v=buffer-congestion';
+import { ENCODER_PITCH, geometry } from './simulation.mjs?v=buffer-stop';
 
 const TAU = Math.PI * 2;
 const INITIAL_Q = [-1.139, 1.643, 0.030, 0.504];
@@ -10,7 +10,7 @@ const VIEWS = {
   top: { focus: [0.19, 0.02, -0.038], azimuth: 0.05, polar: 0.055, distance: 1.20 },
   workspace: { focus: [0.035, 0.10, 0], azimuth: 0, polar: 0.045, distance: 1.58 },
   camera: { focus: [0.43, 0.16, -0.17], azimuth: 0.70, polar: 0.90, distance: 0.77 },
-  buffer: { focus: [0.39, 0.11, -0.158], azimuth: 0, polar: 0.28, distance: 0.62 },
+  buffer: { focus: [0.40, 0.12, -0.158], azimuth: 0.84, polar: 0.59, distance: 0.65 },
 };
 
 const metal = (color, metallic = 0.38, roughness = 0.42) =>
@@ -332,6 +332,27 @@ function makeBufferMarker(scene) {
   };
 }
 
+function makeBufferStop(scene, materials) {
+  const stop = group(scene, geometry.bufferStopX, 0.1085, -geometry.visionMount.scanY);
+  const blade = group(stop);
+  const glass = new THREE.MeshBasicMaterial({ color: 0x80d9ed, transparent: true, opacity: 0.46,
+    depthWrite: false, toneMapped: false });
+  const rim = new THREE.MeshBasicMaterial({ color: 0x9bebf9, toneMapped: false });
+  const height = 0.052;
+  const width = 0.098;
+  block(blade, glass, 0.003, height, width, 0, height / 2, 0, false);
+  block(blade, rim, 0.005, 0.003, width + 0.003, 0, height, 0, false);
+  for (const side of [-1, 1]) {
+    block(blade, rim, 0.0045, height, 0.0028, 0, height / 2, side * width / 2, false);
+    block(stop, materials.gunmetal, 0.015, 0.018, 0.013, 0, -0.002, side * 0.056, false);
+    block(stop, materials.steel, 0.010, 0.0025, 0.009, 0, 0.008, side * 0.056, false);
+  }
+  return (visible, lift) => {
+    stop.visible = visible;
+    blade.position.y = -0.057 * (1 - lift);
+  };
+}
+
 function makeVision(scene, m) {
   const { structure, steel, gunmetal, black, cyan } = m;
   const { scanX, scanY, postY, footWidth, footDepth, footBevel,
@@ -534,6 +555,7 @@ export function createScene(canvas) {
   const robot = makeRobot(scene, materials);
   const belt = makeBelt(scene, materials);
   const updateBufferMarker = makeBufferMarker(scene);
+  const updateBufferStop = makeBufferStop(scene, materials);
   const beam = makeVision(scene, materials);
   const outputs = makeOutput(scene, materials);
   const beacon = makeBeacon(scene, materials);
@@ -594,7 +616,9 @@ export function createScene(canvas) {
 
   function update(state = {}) {
     updateObstaclePosts(state.obstacles);
-    updateBufferMarker(state.feedMode === 'buffered', state.bufferCongested);
+    const buffered = state.feedMode === 'buffered';
+    updateBufferMarker(buffered, state.bufferCongested);
+    updateBufferStop(buffered, state.bufferStopLift ?? 0);
     const q = state.q || INITIAL_Q;
     robot.head.rotation.y = q[0];
     robot.elbow.rotation.y = q[1];

@@ -1,4 +1,4 @@
-import { createSimulation, FAST_CYCLE_TIME } from './simulation.mjs?v=buffer-congestion';
+import { createSimulation, FAST_CYCLE_TIME } from './simulation.mjs?v=buffer-stop';
 import { createTelemetry } from './telemetry.mjs';
 import { workspaceBounds } from './workspace.mjs';
 import { createPlanningPanel } from './planning-panel.mjs';
@@ -174,6 +174,11 @@ function renderUI() {
   $('buffer-guide').hidden = !buffered;
   const congested = state.bufferCongested;
   $('buffer-guide').dataset.congested = String(congested);
+  const stopLift = state.bufferStopLift;
+  const stopStatus = $('buffer-stop-state');
+  stopStatus.dataset.raised = String(stopLift >= 1);
+  write(stopStatus, stopLift >= 1 ? 'Tấm chặn đang giữ vật'
+    : stopLift > 0 ? 'Tấm chặn đang nâng' : 'Tấm chặn đang hạ');
   bufferDemo.disabled = alarm || pauseAtCongestion;
   write($('buffer-condition'), congested ? 'ÙN TẮC VÙNG ĐỆM · Hàng chờ đã đầy.'
     : pauseAtCongestion ? 'Đang cấp 12 vật để tạo cảnh ùn tắc.'
@@ -427,7 +432,7 @@ $('download-trace').addEventListener('click', () => telemetry.download());
 
 async function loadView() {
   try {
-    const { createScene } = await import('./scene.mjs?v=buffer-congestion');
+    const { createScene } = await import('./scene.mjs?v=buffer-stop');
     scene = createScene($('scene-canvas'));
     setWorkspaceVisible(workspaceVisible);
     chooseView(selectedView);
@@ -449,7 +454,7 @@ function animate(now) {
   lastFrame = now;
   if (state.running && dt > 0) {
     sim.tick(dt);
-    if (pauseAtCongestion && state.bufferCongested && state.object.status === 'held') {
+    if (pauseAtCongestion && state.bufferCongested && state.bufferStopLift === 1 && state.object.status === 'held') {
       sim.pause();
       pauseAtCongestion = false;
       notice = 'Đã tạm dừng ở cảnh ùn tắc. Bấm Chạy tiếp để quan sát lần nhả tiếp theo.';
