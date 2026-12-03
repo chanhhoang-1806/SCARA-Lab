@@ -234,6 +234,69 @@ test('adding product keeps the ongoing trajectory and moves physical pieces unde
   assert.equal(state.batchComplete, true);
 });
 
+test('buffered feeding holds products and places every piece in three-second cycles', () => {
+  for (const [mode, speed, obstaclePreset] of [['ctc', .09, 'none'], ['pid', .14, 'two']]) {
+    const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'buffered' });
+    const { state } = sim;
+    assert.ok(sim.configure({ mode, speed, obstaclePreset }));
+    assert.ok(sim.addProducts(7));
+    const startedCycles = new Map();
+    let heldAtGate = false;
+    for (let i = 0; i < 3500 && state.running; i += 1) {
+      if (state.captureTime !== null) {
+        startedCycles.set(state.cycle, state.duration);
+        close(state.captureTime - state.touchTime, .30);
+      }
+      if (state.beltItems.some((item) => item.status === 'tracked' && Math.abs(item.x - geometry.bufferX) < 1e-8)) {
+        heldAtGate = true;
+      }
+      sim.tick(.01);
+    }
+    assert.equal(heldAtGate, true);
+    assert.deepEqual([...startedCycles.values()], Array(7).fill(3));
+    assert.equal(state.lastCycleDuration, 3);
+    assert.equal(state.placed, 7);
+    assert.equal(state.missed, 0);
+    assert.equal(state.rejected, 0);
+    assert.equal(state.onBeltCount, 0);
+    assert.equal(state.fault, null);
+    assert.equal(state.batchComplete, true);
+  }
+});
+
+test('a blocked buffer retains its products until the obstacle layout is corrected', () => {
+  const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'buffered' });
+  const { state } = sim;
+  assert.ok(sim.configure({ obstaclePreset: 'blocked' }));
+  assert.ok(sim.addProducts(3));
+  advance(sim, 3);
+  assert.equal(state.fault.kind, 'buffer');
+  assert.equal(state.missed, 0);
+  assert.equal(state.onBeltCount + state.pendingProducts, 3);
+  assert.ok(sim.configure({ obstaclePreset: 'none' }));
+  assert.ok(sim.clearFault());
+  assert.ok(sim.start());
+  advance(sim, 12);
+  assert.equal(state.placed, 3);
+  assert.equal(state.missed, 0);
+});
+
+test('a buffered piece is retained and picked when a failed grip is cleared', () => {
+  const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'buffered' });
+  const { state } = sim;
+  assert.ok(sim.addProducts(3));
+  assert.ok(sim.inject('vacuum'));
+  advance(sim, 4);
+  assert.equal(state.fault.kind, 'vacuum');
+  assert.equal(state.onBeltCount + state.pendingProducts, 3);
+  assert.equal(state.rejected, 0);
+  assert.ok(sim.clearFault());
+  assert.ok(sim.start());
+  advance(sim, 12);
+  assert.equal(state.placed, 3);
+  assert.equal(state.missed, 0);
+});
+
 test('emergency stop freezes the encoder and robot until reset and restart', () => {
   const sim = createSimulation();
   const { state } = sim;

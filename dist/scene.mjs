@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 import { createWorkspaceOverlay } from './workspace-overlay.mjs';
 import { partOutline, sortingTrays } from './vision.mjs';
-import { ENCODER_PITCH, geometry } from './simulation.mjs';
+import { ENCODER_PITCH, geometry } from './simulation.mjs?v=buffered-cycle';
 
 const TAU = Math.PI * 2;
 const INITIAL_Q = [-1.139, 1.643, 0.030, 0.504];
@@ -507,6 +507,12 @@ export function createScene(canvas) {
   makePlatform(scene, materials);
   const robot = makeRobot(scene, materials);
   const belt = makeBelt(scene, materials);
+  const bufferMarker = group(scene);
+  lineSegments(bufferMarker, [
+    [geometry.bufferX, 0.108, -0.198], [geometry.bufferX, 0.108, -0.102],
+    [geometry.bufferX, 0.108, -0.198], [geometry.visionMount.scanX, 0.108, -0.198],
+    [geometry.bufferX, 0.108, -0.102], [geometry.visionMount.scanX, 0.108, -0.102],
+  ], 0x7df1cb, 0.85);
   const beam = makeVision(scene, materials);
   const outputs = makeOutput(scene, materials);
   const beacon = makeBeacon(scene, materials);
@@ -567,6 +573,7 @@ export function createScene(canvas) {
 
   function update(state = {}) {
     updateObstaclePosts(state.obstacles);
+    bufferMarker.visible = state.feedMode === 'buffered';
     const q = state.q || INITIAL_Q;
     robot.head.rotation.y = q[0];
     robot.elbow.rotation.y = q[1];

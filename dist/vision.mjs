@@ -50,7 +50,7 @@ function insidePart(x, y, shape) {
     && (x <= -width / 2 + leg || y <= -depth / 2 + leg);
 }
 
-export function generateWorkpiece(seed = 1, cycle = 1, mode = 'mixed') {
+export function generateWorkpiece(seed = 1, cycle = 1, mode = 'mixed', yawLimit = 65) {
   let value = (seed ^ Math.imul(cycle, 0x9e3779b1)) >>> 0;
   const random = () => {
     value = (value + 0x6d2b79f5) >>> 0;
@@ -60,7 +60,7 @@ export function generateWorkpiece(seed = 1, cycle = 1, mode = 'mixed') {
   };
   const x = workpieceFeedX + (random() - .5) * .012;
   const y = .139 + .022 * random();
-  const yaw = (-65 + 130 * random()) * PI / 180;
+  const yaw = (2 * random() - 1) * yawLimit * PI / 180;
   const shape = mode === 'mixed' ? (random() < .5 ? 'l' : 'rectangle') : mode;
   return { x, y, z: .128, yaw, shape, color: shape === 'l' ? 'cyan' : 'orange', id: cycle };
 }

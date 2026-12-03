@@ -1,7 +1,7 @@
 import { obstacleClearance } from './collision.mjs';
 import { sampleSCurve } from './trajectory.mjs';
 import { cameraScanX, workpieceFeedX, generateWorkpiece, renderCameraFrame, analyzeCameraFrame,
-  orientationError, sortingTrays } from './vision.mjs';
+  orientationError, sortingTrays } from './vision.mjs?v=buffered-cycle';
 
 const ZERO = Object.freeze([0, 0, 0, 0]);
 const RAD = Math.PI / 180;
@@ -11,6 +11,10 @@ export const ENCODER_PITCH = 0.0001;
 const NORMAL_SPEED = 0.09;
 const MIN_ARM_SPEED = 0.80;
 const MAX_ARM_SPEED = 1.25;
+const BUFFER_X = 0.385;
+const GUIDED_YAW_LIMIT = 35;
+export const FAST_CYCLE_TIME = 3;
+const FAST_DWELL = 0.10;
 const PHASES = ['transit', 'approach', 'tracking', 'lift', 'transfer', 'lower', 'release', 'retreat'];
 
 export const geometry = Object.freeze({
@@ -26,6 +30,7 @@ export const geometry = Object.freeze({
   beltInlet: 0.572,
   beltOutlet: 0.052,
   beltDirection: -1,
+  bufferX: BUFFER_X,
   visionMount: Object.freeze({
     scanX: cameraScanX,
     scanY: 0.15,
@@ -155,6 +160,19 @@ const conveyorPose = (speed, time, source = objectStart) => [source[0] + beltDir
 const conveyorArrival = (sourceX, targetX, speed) => (targetX - sourceX) / (beltDirection * speed);
 const lifted = ([x, y, , yaw]) => [x, y, home[2], yaw];
 
+function samplePolynomial(segment, elapsed, duration) {
+  const motion = evaluate(segment.coefficients, elapsed, duration);
+  if (segment.lift) {
+    const u = clamp(elapsed / duration, 0, 1);
+    const a = u * (1 - u);
+    const slope = 1 - 2 * u;
+    motion.q[2] -= segment.lift * 64 * a ** 3;
+    motion.dq[2] -= segment.lift * 192 * a ** 2 * slope / duration;
+    motion.ddq[2] -= segment.lift * 384 * (a * slope ** 2 - a ** 2) / duration ** 2;
+  }
+  return motion;
+}
+
 function samplePlan(plan, time) {
   const { edges, segments, speed, elbow, trackingStart } = plan;
   const t = clamp(time, 0, edges.at(-1));
@@ -165,17 +183,18 @@ function samplePlan(plan, time) {
       break;
     }
   }
-  if (idx === 2) {
-    const q = inverseKinematics(conveyorPose(speed, t, plan.source), trackingStart, elbow);
-    return { ...conveyorDerivatives(q, speed), phase: idx };
-  }
+  const phase = plan.phases?.[idx] ?? Math.min(idx, 7);
   const segment = segments[idx];
+  if (!segment) {
+    const q = inverseKinematics(conveyorPose(speed, t, plan.source), trackingStart, elbow);
+    return { ...conveyorDerivatives(q, speed), phase };
+  }
   const elapsed = t - edges[idx];
   const duration = edges[idx + 1] - edges[idx];
   const motion = segment.coefficients
-    ? evaluate(segment.coefficients, elapsed, duration)
+    ? samplePolynomial(segment, elapsed, duration)
     : sampleSCurve(segment.from, segment.to, elapsed, duration);
-  return { ...motion, phase: Math.min(idx, 7) };
+  return { ...motion, phase };
 }
 
 function moveTime(nominal, armSpeed, displacement = ZERO, sCurve = false) {
@@ -208,11 +227,6 @@ function liftSegment(start, end, armSpeed) {
     if (feasible) return { duration, coefficients };
   }
   return null;
-}
-
-function mechanicalPower(sample, payload) {
-  const effort = generalizedEffort(sample.q, sample.dq, sample.ddq, payload);
-  return effort.reduce((sum, value, index) => sum + Math.abs(value * sample.dq[index]), 0);
 }
 
 function planCandidate(speed, start, touchTime, elbow, armSpeed, approachTime, settings, diagnostics) {
@@ -258,7 +272,11 @@ function planCandidate(speed, start, touchTime, elbow, armSpeed, approachTime, s
   const comparisonMove = { from: knots[4].q, to: knots[5].q, duration: abovePlace - afterLift };
   const plan = { speed, elbow, edges, segments, touchTime, captureTime, releaseTime, duration, source, destination,
     trackingStart: knots[2].q, comparisonMove };
+  return assessPlan(plan, start, settings, diagnostics);
+}
 
+function assessPlan(plan, start, settings, diagnostics) {
+  const { segments, edges } = plan;
   let travel = 0;
   let energy = 0;
   let manipulability = L1 * L2 * Math.abs(Math.sin(start[1]));
@@ -267,7 +285,8 @@ function planCandidate(speed, start, touchTime, elbow, armSpeed, approachTime, s
   for (let i = 0; i < segments.length; i += 1) {
     const length = edges[i + 1] - edges[i];
     const steps = Math.ceil(length / PLAN_STEP);
-    const carrying = i >= 3 && i <= 6;
+    const phase = plan.phases?.[i] ?? i;
+    const carrying = phase >= 3 && phase <= 6;
     const payload = carrying ? settings.payload : 0;
     let previousPower = 0;
     for (let k = 0; k <= steps; k += 1) {
@@ -283,7 +302,9 @@ function planCandidate(speed, start, touchTime, elbow, armSpeed, approachTime, s
           return null;
         }
       }
-      const power = mechanicalPower(sample, payload);
+      const effort = generalizedEffort(sample.q, sample.dq, sample.ddq, payload);
+      if (plan.compact && effort.some((value, index) => Math.abs(value) > effortLimit[index] + EPS)) return null;
+      const power = effort.reduce((sum, value, index) => sum + Math.abs(value * sample.dq[index]), 0);
       if (k > 0) {
         travel += angularTravel(sample.q, previous);
         energy += (previousPower + power) * 0.5 * length / steps;
@@ -294,6 +315,55 @@ function planCandidate(speed, start, touchTime, elbow, armSpeed, approachTime, s
     }
   }
   return { ...plan, travel, energy, manipulability, clearance: Number.isFinite(clearance) ? clearance : null };
+}
+
+function fastMotionFits(segment, duration, obstacles, carrying) {
+  const steps = Math.ceil(duration / 0.012);
+  for (let k = 0; k <= steps; k += 1) {
+    const motion = samplePolynomial(segment, duration * k / steps, duration);
+    if (!withinMotionLimits(motion) || obstacleClearance(motion.q, obstacles, geometry, carrying).distance < CLEARANCE_LIMIT) return false;
+  }
+  return true;
+}
+
+function findFastBranch(speed, armSpeed, start, elbow, settings, diagnostics) {
+  if (!start) return null;
+  const { pickPose: source, placePose: destination, obstacles } = settings;
+  const to = inverseKinematics(destination, start, elbow);
+  const park = to && inverseKinematics(home, to, elbow);
+  if (!park) return null;
+  const minimumReturn = moveTime(0.42, armSpeed, park.map((angle, i) => angle - to[i]));
+  const retreat = { coefficients: polynomial(resting(to), resting(park), minimumReturn) };
+  if (!fastMotionFits(retreat, minimumReturn, obstacles, false)) return null;
+
+  const lastTouch = Math.min(1.65, conveyorArrival(source[0], PICK_EXIT_X, speed) - TRACK_TIME);
+  for (let touchTime = 0.48; touchTime <= lastTouch + EPS; touchTime += 0.04) {
+    const captureTime = touchTime + TRACK_TIME;
+    const qTouch = inverseKinematics(conveyorPose(speed, touchTime, source), start, elbow);
+    const qCapture = qTouch && inverseKinematics(conveyorPose(speed, captureTime, source), qTouch, elbow);
+    if (!qCapture || Math.abs(qCapture[3] - to[3]) > Math.PI) continue;
+    const approach = { coefficients: polynomial(resting(start), conveyorDerivatives(qTouch, speed), touchTime) };
+    if (!fastMotionFits(approach, touchTime, obstacles, false)) continue;
+    const atPlace = settings.cycleTarget - FAST_DWELL - minimumReturn;
+    const transferTime = atPlace - captureTime;
+    if (transferTime < 0.45) break;
+    const transfer = { coefficients: polynomial(conveyorDerivatives(qCapture, speed), resting(to), transferTime), lift: 0.022 };
+    if (!fastMotionFits(transfer, transferTime, obstacles, true)) continue;
+    const releaseTime = atPlace + FAST_DWELL;
+    const hold = { coefficients: polynomial(resting(to), resting(to), FAST_DWELL) };
+    const duration = settings.cycleTarget;
+    const plan = {
+      speed, elbow, source, destination, touchTime, captureTime, releaseTime, duration, compact: true,
+      edges: [0, touchTime, captureTime, atPlace, releaseTime, duration],
+      phases: [1, 2, 4, 6, 7],
+      segments: [approach, null, transfer, hold, retreat], trackingStart: qTouch,
+      phaseTimes: [0, 0, touchTime, captureTime, captureTime, atPlace, atPlace, releaseTime, duration],
+      comparisonMove: { from: qCapture, to, duration: transferTime },
+    };
+    const checked = assessPlan(plan, start, settings, diagnostics);
+    if (checked) return checked;
+  }
+  return null;
 }
 
 function findBranch(speed, armSpeed, start, elbow, settings, diagnostics) {
@@ -331,7 +401,8 @@ function planIntercept(speed, armSpeed, start, settings) {
     } else {
       const diagnostics = {};
       const initial = start ?? inverseKinematics(home, ZERO, elbow);
-      plan = findBranch(speed, armSpeed, initial, elbow, settings, diagnostics);
+      plan = settings.cycleTarget ? findFastBranch(speed, armSpeed, initial, elbow, settings, diagnostics)
+        : findBranch(speed, armSpeed, initial, elbow, settings, diagnostics);
       reason = plan ? 'Đạt giới hạn khớp và khoảng hở.'
         : diagnostics.obstacle ? 'Va chạm hoặc thiếu khoảng hở với trụ ' + diagnostics.obstacle + '.'
           : diagnostics.singularity ? 'Quỹ đạo thử đi gần điểm kỳ dị.'
@@ -384,8 +455,8 @@ const effortLimit = [30, 18, 85, 2.5];
 const pid = [[310, 230, 7000, 8], [19, 12, 115, 0.16], [50, 40, 3500, 1]];
 const ctc = [[625, 625, 6400, 625], [50, 50, 128, 50]];
 
-function control(q, dq, integral, ref, mode, h) {
-  const nominal = plantTerms(q[1], dq[0], dq[1], 0);
+function control(q, dq, integral, ref, mode, h, modeledPayload) {
+  const nominal = plantTerms(q[1], dq[0], dq[1], modeledPayload);
   const error = q.map((value, i) => ref.q[i] - value);
   const rateError = dq.map((value, i) => ref.dq[i] - value);
   const raw = mode === 'pid'
@@ -404,7 +475,7 @@ function control(q, dq, integral, ref, mode, h) {
 
 function integrate(state, ref, h, integral) {
   const payload = state.vacuumOn ? state.payload : 0;
-  const effort = control(state.q, state.dq, integral, ref, state.mode, h);
+  const effort = control(state.q, state.dq, integral, ref, state.mode, h, state.compactCycle ? payload : 0);
   const body = [...state.q, ...state.dq];
   const rhs = (v) => [...v.slice(4), ...acceleration(plantTerms(v[1], v[4], v[5], payload), effort)];
   const step = (k, scale) => body.map((value, i) => value + h * scale * k[i]);
@@ -428,6 +499,7 @@ const faultMessages = {
   estop: 'Đã dừng khẩn cấp.',
   vacuum: 'Giác hút mất áp suất. Chu kỳ đã dừng.',
   collision: 'Đã dừng mô phỏng vì robot chạm vùng của trụ.',
+  buffer: 'Vật được giữ tại vùng đệm vì chưa có quỹ đạo gắp hợp lệ.',
 };
 
 export function createSimulation(initial = {}) {
@@ -436,6 +508,8 @@ export function createSimulation(initial = {}) {
     obstaclePreset: 'none', obstacles: obstaclePresets.none, objective: 'travel', profile: 'quintic',
     running: false, time: 0, elapsed: 0, cycle: 1, cycleCount: 0,
     liveFeed: false, pendingProducts: 0, batchComplete: false, beltItems: [], missed: 0,
+    feedMode: initial.feedMode === 'buffered' ? 'buffered' : 'free',
+    compactCycle: false, lastCycleDuration: null,
     picked: 0, placed: 0, rejected: 0, encoder: 0, beltTravel: 0, events: [],
     fault: null, jogging: false,
     visionEnabled: initial.visionEnabled === true, visionSeed: (initial.visionSeed ?? 137) >>> 0,
@@ -456,9 +530,9 @@ export function createSimulation(initial = {}) {
   let integral = [...ZERO];
   let graspOffset = null;
 
-  function makeWorkpiece(id, settings = state) {
+  function makeWorkpiece(id, settings = state, yawLimit) {
     return settings.visionEnabled
-      ? { ...generateWorkpiece(settings.visionSeed, id, settings.visionShape), status: 'incoming', visible: true }
+      ? { ...generateWorkpiece(settings.visionSeed, id, settings.visionShape, yawLimit), status: 'incoming', visible: true }
       : { ...poseObject(objectStart), shape: sortingTrays.cyan.shape, color: 'cyan', id };
   }
 
@@ -490,6 +564,12 @@ export function createSimulation(initial = {}) {
 
   function planProduct(baseSpeed, settings) {
     const speed = adaptiveArmSpeed(baseSpeed);
+    if (state.feedMode === 'buffered' && settings.profile === 'quintic') {
+      for (const cycleTarget of [FAST_CYCLE_TIME, 3.3, 3.6, 4.0]) {
+        const compact = planIntercept(state.beltSpeed, speed, state.q, { ...settings, cycleTarget });
+        if (compact.plan) return { ...compact, armSpeed: speed };
+      }
+    }
     const result = planIntercept(state.beltSpeed, speed, state.q, settings);
     if (!result.plan && speed > baseSpeed + EPS) {
       return { ...planIntercept(state.beltSpeed, baseSpeed, state.q, settings), armSpeed: baseSpeed };
@@ -537,7 +617,7 @@ export function createSimulation(initial = {}) {
     const x = objectStart[0];
     if ((tail && x - tail.x < FEED_SPACING)
         || (!captured && isOnBelt(state.object) && x - state.object.x < FEED_SPACING)) return;
-    const item = makeWorkpiece(nextPartId);
+    const item = makeWorkpiece(nextPartId, state, state.feedMode === 'buffered' ? GUIDED_YAW_LIMIT : undefined);
     item.x = x;
     nextPartId += 1;
     state.pendingProducts -= 1;
@@ -550,6 +630,7 @@ export function createSimulation(initial = {}) {
     const accepted = !rejectPending && (!state.visionEnabled || Boolean(reading?.tray));
     rejectPending = false;
     item.camera = { ...(reading ?? item), frame, accepted, encoder: state.encoder };
+    item.scanX = item.x;
     item.status = accepted ? 'tracked' : 'rejected';
     if (!accepted) {
       state.rejected += 1;
@@ -565,8 +646,16 @@ export function createSimulation(initial = {}) {
   }
 
   function advanceProducts(displacement) {
+    const buffered = state.feedMode === 'buffered';
+    let previousX = !captured && isOnBelt(state.object) ? state.object.x : -Infinity;
     for (const item of state.beltItems) {
-      item.x += displacement;
+      if (buffered) {
+        const gate = item.status === 'rejected' ? -Infinity : BUFFER_X;
+        const limit = Math.max(gate, previousX + FEED_SPACING);
+        // A held zone does not move its product with the independently driven pick belt.
+        item.x = Math.min(item.x, Math.max(item.x + displacement, limit));
+        previousX = item.x;
+      } else item.x += displacement;
       if (item.status === 'incoming' && item.x <= cameraScanX) scanProduct(item);
       if (item.status === 'tracked' && item.x < PICK_EXIT_X) missProduct(item);
     }
@@ -585,6 +674,7 @@ export function createSimulation(initial = {}) {
       phase: 'feeding', phaseIndex: -1, time: 0, duration: 0, phaseTimes: [0],
       object: { status: 'idle', visible: false }, target: null, queueLength: 0, vacuumOn: false,
       touchTime: null, captureTime: null, releaseTime: null, comparisonMove: null, elbow: null,
+      compactCycle: false,
       dq: [...ZERO], ddq: [...ZERO], effort: generalizedEffort(state.q, ZERO, ZERO),
     });
     updateTelemetry(resting(state.q));
@@ -593,8 +683,11 @@ export function createSimulation(initial = {}) {
   function scheduleProduct() {
     for (const item of state.beltItems) {
       if (item.status !== 'tracked') continue;
-      const camera = item.camera;
-      const x = camera.x + beltDirection * (state.encoder - camera.encoder) * ENCODER_PITCH;
+      const buffered = state.feedMode === 'buffered';
+      if (buffered && item.x > BUFFER_X + EPS) return;
+      const x = buffered ? item.x + item.camera.x - item.scanX
+        : item.camera.x + beltDirection * (state.encoder - item.camera.encoder) * ENCODER_PITCH;
+      const camera = buffered ? { ...item.camera, trackingX: x, encoder: state.encoder } : item.camera;
       const pickPose = [x, camera.y, camera.z, camera.yaw];
       const placePose = state.visionEnabled ? sortingTrays[camera.color].pose : place;
       const settings = { ...state, pickPose, placePose };
@@ -607,6 +700,10 @@ export function createSimulation(initial = {}) {
       }
       if (!next.plan) {
         state.planning = next.planning;
+        if (buffered) {
+          trip('buffer');
+          return;
+        }
         missProduct(item);
         continue;
       }
@@ -620,6 +717,9 @@ export function createSimulation(initial = {}) {
       Object.assign(state, { camera, queueLength: 1 });
       state.object.status = 'tracked';
       setActiveSpeed(next.armSpeed);
+      if (buffered && next.plan.duration > FAST_CYCLE_TIME + EPS) {
+        log('recipe', 'Lượt này dùng quỹ đạo dài hơn để giữ giới hạn chuyển động.', 'warn');
+      }
       pendingTime = remaining;
       return;
     }
@@ -674,7 +774,8 @@ export function createSimulation(initial = {}) {
         ? { ...state.detection, frame: state.cameraFrame, time: 0, encoder: state.encoder, accepted: Boolean(state.detection.tray) } : null,
       queueLength: state.cameraFrame && state.detection?.tray ? 1 : 0, vacuumOn: false, placementError: null,
       touchTime: plan?.touchTime ?? null, captureTime: plan?.captureTime ?? null, releaseTime: plan?.releaseTime ?? null,
-      duration: plan?.duration ?? 0, phaseTimes: plan ? [...plan.edges.slice(0, 8), plan.duration] : [0],
+      duration: plan?.duration ?? 0, phaseTimes: plan?.phaseTimes ?? (plan ? [...plan.edges.slice(0, 8), plan.duration] : [0]),
+      compactCycle: Boolean(plan?.compact),
       elbow: plan?.elbow ?? null,
       encoderPositionError: null, captureError: null,
     });
@@ -698,6 +799,7 @@ export function createSimulation(initial = {}) {
     Object.assign(state, { running: false, elapsed: 0, cycle: 1, cycleCount: 0, picked: 0, placed: 0, rejected: 0,
       encoder: 0, beltTravel: 0, armSpeed, baseArmSpeed: armSpeed, pendingArmSpeed: null, fault: null, events: [],
       liveFeed: false, pendingProducts: 0, batchComplete: false, beltItems: [], missed: 0,
+      lastCycleDuration: null,
       bins: { cyan: 0, orange: 0 }, placedItems: [] });
     loadPlan(next);
     log('ready', next.plan || next.bypass ? 'Mô hình SCARA sẵn sàng vận hành.'
@@ -840,7 +942,7 @@ export function createSimulation(initial = {}) {
     }
     if (state.camera?.accepted && object.status === 'tracked') {
       const encoderDelta = state.encoder - state.camera.encoder;
-      state.target = [state.camera.x + beltDirection * encoderDelta * ENCODER_PITCH,
+      state.target = [(state.camera.trackingX ?? state.camera.x) + beltDirection * encoderDelta * ENCODER_PITCH,
         state.camera.y, state.camera.z, state.camera.yaw];
       state.encoderPositionError = state.target[0] - x;
     }
@@ -863,7 +965,12 @@ export function createSimulation(initial = {}) {
           && (!state.visionEnabled || orientationError(state.tcp[3], state.object.yaw, state.object.shape) < 3 * RAD);
         if (vacuumPending || !aligned) {
           vacuumPending = false;
-          rejectObject(aligned ? 'Không xác nhận được áp suất hút tại điểm bắt.' : 'TCP chưa khớp với phôi ở thời điểm bắt.');
+          if (state.liveFeed && state.feedMode === 'buffered') {
+            state.beltItems.push({ ...state.workpiece, ...state.object, status: 'tracked' });
+            state.beltItems.sort((a, b) => a.x - b.x);
+            waitForProducts();
+            log('retryPick', 'Đã giữ vật trên băng để gắp lại sau khi khôi phục.', 'warn');
+          } else rejectObject(aligned ? 'Không xác nhận được áp suất hút tại điểm bắt.' : 'TCP chưa khớp với phôi ở thời điểm bắt.');
           trip('vacuum');
           return;
         }
@@ -909,7 +1016,10 @@ export function createSimulation(initial = {}) {
     pendingTime += Math.min(dt, 0.25);
     while (state.running && pendingTime >= MAX_STEP - EPS) {
       if (state.liveFeed) {
-        if (state.phase !== 'feeding' && state.time >= state.duration - EPS) waitForProducts();
+        if (state.phase !== 'feeding' && state.time >= state.duration - EPS) {
+          if (plan) state.lastCycleDuration = plan.duration;
+          waitForProducts();
+        }
         if (state.phase === 'feeding') {
           if (!state.beltItems.length && state.pendingProducts === 0) {
             state.batchComplete = true;
@@ -920,6 +1030,7 @@ export function createSimulation(initial = {}) {
             break;
           }
           scheduleProduct();
+          if (!state.running) break;
         }
       } else if (state.time >= state.duration - EPS && !nextCycle()) break;
       const nextEdge = plan?.edges.find((time) => time > state.time + EPS)
@@ -981,6 +1092,15 @@ export function createSimulation(initial = {}) {
 
   function configure(options = {}) {
     if (!options || typeof options !== 'object') return false;
+    if (state.fault?.kind === 'buffer' && Object.keys(options).every((key) => ['obstaclePreset', 'objective', 'profile'].includes(key))) {
+      const { obstaclePreset = state.obstaclePreset, objective = state.objective, profile = state.profile } = options;
+      if (!Object.hasOwn(obstaclePresets, obstaclePreset) || !['travel', 'energy'].includes(objective)
+          || !['quintic', 's-curve'].includes(profile)) return false;
+      const obstacles = obstaclePresets[obstaclePreset];
+      if (obstacleClearance(state.q, obstacles, geometry).distance < CLEARANCE_LIMIT) return false;
+      Object.assign(state, { obstaclePreset, obstacles, objective, profile });
+      return true;
+    }
     const armSpeed = Number(options.armSpeed ?? state.baseArmSpeed);
     if (!Number.isFinite(armSpeed) || armSpeed < MIN_ARM_SPEED - EPS || armSpeed > MAX_ARM_SPEED + EPS) return false;
     const changesArmSpeed = Object.hasOwn(options, 'armSpeed');
@@ -997,12 +1117,13 @@ export function createSimulation(initial = {}) {
     const visionEnabled = options.visionEnabled ?? state.visionEnabled;
     const visionSeed = options.visionSeed ?? state.visionSeed;
     const visionShape = options.visionShape ?? state.visionShape;
+    const feedMode = options.feedMode ?? state.feedMode;
     if (!Number.isFinite(speed) || speed < 0.05 - EPS || speed > 0.14 + EPS
         || !['pid', 'ctc'].includes(mode) || !Number.isFinite(payload) || payload < 0 || payload > 1.5
         || !Object.hasOwn(obstaclePresets, obstaclePreset) || !['travel', 'energy'].includes(objective)
         || !['quintic', 's-curve'].includes(profile) || typeof visionEnabled !== 'boolean'
         || !Number.isInteger(visionSeed) || visionSeed < 0 || visionSeed > 0xffffffff
-        || !['mixed', 'rectangle', 'l'].includes(visionShape)
+        || !['mixed', 'rectangle', 'l'].includes(visionShape) || !['free', 'buffered'].includes(feedMode)
         || (options.guardEnabled !== undefined && typeof options.guardEnabled !== 'boolean')) return false;
     const differsArmSpeed = Math.abs(armSpeed - state.baseArmSpeed) > EPS;
     const differsPlanner = obstaclePreset !== state.obstaclePreset || objective !== state.objective
@@ -1034,6 +1155,7 @@ export function createSimulation(initial = {}) {
     }
     if (mode !== state.mode) integral = [...ZERO];
     state.mode = mode;
+    state.feedMode = feedMode;
     state.payload = payload;
     if (options.guardEnabled !== undefined) state.guardEnabled = options.guardEnabled;
     return true;

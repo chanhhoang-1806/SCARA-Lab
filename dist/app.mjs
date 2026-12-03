@@ -1,11 +1,11 @@
-import { createSimulation } from './simulation.mjs';
+import { createSimulation } from './simulation.mjs?v=buffered-cycle';
 import { createTelemetry } from './telemetry.mjs';
 import { workspaceBounds } from './workspace.mjs';
 import { createPlanningPanel } from './planning-panel.mjs';
 import { createVisionPanel } from './vision-panel.mjs';
 
 const $ = (id) => document.getElementById(id);
-const sim = createSimulation({ visionEnabled: true, visionSeed: 3 });
+const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'buffered' });
 const { state } = sim;
 const telemetry = createTelemetry($('telemetry-canvas'));
 const operationPanel = $('operation-panel');
@@ -16,6 +16,7 @@ const speed = $('belt-speed');
 const armSpeed = $('arm-speed');
 const armSpeedHelp = $('arm-speed-help');
 const productCount = $('product-count');
+const feedMode = $('feed-mode');
 const mode = $('controller-mode');
 const payload = $('payload');
 const statePill = $('system-state');
@@ -100,8 +101,10 @@ function renderEvents() {
 function renderUI() {
   const alarm = Boolean(state.fault);
   const bypassing = state.phase === 'bypass';
-  const blockedPlan = !state.running && !state.liveFeed && !bypassing && state.planning?.selected === null;
+  const blockedPlan = !state.running && !state.liveFeed && state.feedMode === 'free'
+    && !bypassing && state.planning?.selected === null;
   const ready = !state.running && !state.liveFeed && state.time < 1e-7 && !alarm;
+  const canAdjustObstacles = ready || state.fault?.kind === 'buffer';
   const batchComplete = state.batchComplete && state.pendingProducts === 0;
   const inspect = !state.running && !alarm && !state.vacuumOn && (!state.liveFeed || state.phase === 'feeding');
   const status = alarm ? 'Đang liên động' : state.running ? 'Đang chạy'
@@ -128,8 +131,12 @@ function renderUI() {
     : alarm ? 'Khôi phục liên động để chạy tiếp.'
       : blockedPlan ? 'Mở Lập quỹ đạo để xem nhánh bị loại.'
         : batchComplete ? 'Đã xử lý hết lô. Thêm sản phẩm để chạy tiếp.' : 'Khởi động chu kỳ gắp tự động.'));
-  write($('feed-status'), state.pendingProducts === null ? 'Đang ở chế độ cấp liên tục.'
-    : format(state.onBeltCount) + ' trên băng · ' + format(state.pendingProducts) + ' chờ khoảng trống');
+  feedMode.disabled = !ready;
+  feedMode.value = state.feedMode;
+  write($('feed-status'), !state.liveFeed ? 'Bấm Thêm sản phẩm để cấp vật.'
+    : format(state.onBeltCount) + ' trên băng · ' + format(state.pendingProducts) + ' chờ cấp');
+  write($('pick-cycle-info'), state.lastCycleDuration === null ? 'Chu kỳ gắp gần nhất —'
+    : 'Chu kỳ gắp gần nhất ' + format(state.lastCycleDuration, 2) + ' s');
   speed.disabled = !ready;
   armSpeed.disabled = alarm;
   mode.disabled = !ready;
@@ -182,7 +189,7 @@ function renderUI() {
   const closeToSingularity = state.singularity.near;
   $('singularity-status').classList.toggle('warning', closeToSingularity);
   write($('singularity-status'), closeToSingularity ? 'Gần kỳ dị' : 'Jacobian đủ hạng');
-  planner.render(state, ready);
+  planner.render(state, canAdjustObstacles);
   vision.render(state, ready);
 }
 
@@ -200,14 +207,21 @@ function refresh() {
 function toggleRun() {
   notice = '';
   if (state.running) sim.pause();
+  else if (!state.liveFeed && state.feedMode === 'buffered' && state.elapsed === 0) {
+    if (productCount.reportValidity()) addProducts();
+  }
   else if (!sim.start()) notice = 'Chưa có chuyển động hợp lệ từ tư thế hiện tại.';
   refresh();
 }
 for (const button of startButtons) button.addEventListener('click', toggleRun);
 
+function addProducts() {
+  notice = sim.addProducts(productCount.valueAsNumber) ? '' : 'Hãy nhập số lượng nguyên dương trong phạm vi cho phép.';
+}
+
 $('feed-form').addEventListener('submit', (event) => {
   event.preventDefault();
-  notice = sim.addProducts(productCount.valueAsNumber) ? '' : 'Hãy nhập số lượng nguyên dương trong phạm vi cho phép.';
+  addProducts();
   refresh();
 });
 
@@ -228,6 +242,7 @@ function reconfigure(options) {
   refresh();
 }
 speed.addEventListener('change', () => reconfigure({ speed: Number(speed.value) }));
+feedMode.addEventListener('change', () => reconfigure({ feedMode: feedMode.value }));
 armSpeed.addEventListener('input', () => showArmPercent(armSpeed.valueAsNumber));
 armSpeed.addEventListener('change', () => {
   reconfigure({ armSpeed: armSpeed.valueAsNumber / 100 });
@@ -335,7 +350,7 @@ $('download-trace').addEventListener('click', () => telemetry.download());
 
 async function loadView() {
   try {
-    const { createScene } = await import('./scene.mjs?v=multi-product');
+    const { createScene } = await import('./scene.mjs?v=buffered-cycle');
     scene = createScene($('scene-canvas'));
     setWorkspaceVisible(workspaceVisible);
     chooseView(selectedView);
