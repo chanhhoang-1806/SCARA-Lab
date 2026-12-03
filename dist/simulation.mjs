@@ -1,6 +1,6 @@
 import { obstacleClearance } from './collision.mjs';
 import { sampleSCurve } from './trajectory.mjs';
-import { cameraScanX, workpieceFeedX, generateWorkpiece, renderCameraFrame, analyzeCameraFrame,
+import { cameraScanX, cameraCalibration, workpieceFeedX, generateWorkpiece, renderCameraFrame, analyzeCameraFrame,
   orientationError, partOutline, sortingTrays } from './vision.mjs?v=buffered-cycle';
 
 const ZERO = Object.freeze([0, 0, 0, 0]);
@@ -12,6 +12,12 @@ const NORMAL_SPEED = 0.09;
 const MIN_ARM_SPEED = 0.80;
 const MAX_ARM_SPEED = 1.25;
 const BUFFER_X = 0.385;
+const BUFFER_SCAN_X = 0.710;
+const BUFFER_CAMERA_OFFSET = BUFFER_SCAN_X - cameraScanX;
+const FEED_SPACING = 0.060;
+const BUFFER_CAPACITY = 1 + Math.floor((BUFFER_SCAN_X - BUFFER_X) / FEED_SPACING);
+const bufferedCalibration = Object.freeze({ ...cameraCalibration,
+  minX: cameraCalibration.minX + BUFFER_CAMERA_OFFSET, maxX: cameraCalibration.maxX + BUFFER_CAMERA_OFFSET });
 const BUFFER_STOP_X = BUFFER_X - 0.027;
 const BUFFER_STOP_RISE_DISTANCE = 0.015;
 const BUFFER_STOP_CLEARANCE = 0.034;
@@ -36,6 +42,8 @@ export const geometry = Object.freeze({
   beltOutlet: 0.052,
   beltDirection: -1,
   bufferX: BUFFER_X,
+  buffer: Object.freeze({ scanX: BUFFER_SCAN_X, feedX: workpieceFeedX + BUFFER_CAMERA_OFFSET,
+    beltInlet: 0.752, capacity: BUFFER_CAPACITY, spacing: FEED_SPACING }),
   bufferStopX: BUFFER_STOP_X,
   rejectStation: Object.freeze({ x: 0.090, startY: 0.089, pushY: 0.235, chuteY: 0.202, binY: 0.283, binZ: 0.090 }),
   visionMount: Object.freeze({
@@ -55,8 +63,8 @@ export const geometry = Object.freeze({
 const { H0, L1, L2, L4, lower, upper, objectStart, place, home, beltInlet, beltOutlet, beltDirection, rejectStation } = geometry;
 const PICK_ENTRY_X = 0.39;
 const PICK_EXIT_X = 0.16;
-const FEED_SPACING = 0.060;
-const BUFFER_CAPACITY = 1 + Math.floor((cameraScanX - BUFFER_X) / FEED_SPACING);
+const inBufferedZone = ({ status, x }) => status === 'tracked' && x >= BUFFER_X - EPS && x <= BUFFER_SCAN_X + EPS;
+const scanPosition = (mode) => mode === 'buffered' ? BUFFER_SCAN_X : cameraScanX;
 const nearBufferStop = ({ x }) => Math.abs(x - BUFFER_STOP_X) < BUFFER_STOP_CLEARANCE;
 const REJECT_PUSH_TIME = 0.22;
 const REJECT_RETURN_TIME = 0.16;
@@ -534,6 +542,9 @@ export function createSimulation(initial = {}) {
     visionShape: 'mixed', bins: { cyan: 0, orange: 0 }, placedItems: [], placementError: null,
     get pendingVacuum() { return vacuumPending; },
     get onBeltCount() { return this.beltItems.length + Number(!captured && isOnBelt(this.object)); },
+    get bufferOccupancy() {
+      return this.feedMode === 'buffered' ? this.beltItems.filter(inBufferedZone).length : 0;
+    },
     get bufferStopLift() {
       if (!this.liveFeed || this.feedMode !== 'buffered') return 0;
       const front = this.beltItems.find(({ status, x }) => status === 'tracked' && x >= BUFFER_X - EPS);
@@ -544,7 +555,7 @@ export function createSimulation(initial = {}) {
     },
     get bufferCongested() {
       if (this.feedMode !== 'buffered' || this.pendingProducts === 0) return false;
-      const queued = this.beltItems.filter(({ status, x }) => status === 'tracked' && x >= BUFFER_X - EPS && x <= cameraScanX + EPS);
+      const queued = this.beltItems.filter(inBufferedZone);
       return queued.length === BUFFER_CAPACITY
         && queued.every(({ x }, index) => Math.abs(x - (BUFFER_X + index * FEED_SPACING)) <= EPS);
     },
@@ -564,20 +575,23 @@ export function createSimulation(initial = {}) {
   let graspOffset = null;
 
   function makeWorkpiece(id, settings = state, yawLimit) {
-    return settings.visionEnabled
+    const item = settings.visionEnabled
       ? { ...generateWorkpiece(settings.visionSeed, id, settings.visionShape, yawLimit), status: 'incoming', visible: true }
       : { ...poseObject(objectStart), shape: sortingTrays.cyan.shape, color: 'cyan', id };
+    if (settings.feedMode === 'buffered') item.x += BUFFER_CAMERA_OFFSET;
+    return item;
   }
 
   function prepareWorkpiece(cycle, settings = state) {
     const workpiece = makeWorkpiece(cycle, settings);
-    if (!settings.visionEnabled) return { workpiece, pickPose: [...objectStart], placePose: [...place],
+    const nominalPick = [workpiece.x, ...objectStart.slice(1)];
+    if (!settings.visionEnabled) return { workpiece, pickPose: nominalPick, placePose: [...place],
       detection: null, cameraFrame: null };
-    const cameraFrame = renderCameraFrame(workpiece);
+    const cameraFrame = renderCameraFrame(workpiece, settings.feedMode === 'buffered' ? bufferedCalibration : cameraCalibration);
     const detection = analyzeCameraFrame(cameraFrame);
     // Only measured image features enter the IK planner and tray selection.
     return { workpiece, cameraFrame, detection,
-      pickPose: detection?.tray ? [detection.x, detection.y, detection.z, detection.yaw] : [...objectStart],
+      pickPose: detection?.tray ? [detection.x, detection.y, detection.z, detection.yaw] : nominalPick,
       placePose: detection?.tray ? [...sortingTrays[detection.color].pose] : [...place] };
   }
 
@@ -651,7 +665,7 @@ export function createSimulation(initial = {}) {
   function feedProduct() {
     if (state.pendingProducts === 0) return;
     const tail = state.beltItems.at(-1);
-    const x = objectStart[0];
+    const x = state.feedMode === 'buffered' ? geometry.buffer.feedX : objectStart[0];
     if ((tail && x - tail.x < FEED_SPACING)
         || (!captured && isOnBelt(state.object) && x - state.object.x < FEED_SPACING)) return;
     const item = makeWorkpiece(nextPartId, state, state.feedMode === 'buffered' ? GUIDED_YAW_LIMIT : undefined);
@@ -662,7 +676,8 @@ export function createSimulation(initial = {}) {
   }
 
   function scanProduct(item) {
-    const frame = state.visionEnabled ? renderCameraFrame(item) : null;
+    const calibration = state.feedMode === 'buffered' ? bufferedCalibration : cameraCalibration;
+    const frame = state.visionEnabled ? renderCameraFrame(item, calibration) : null;
     const reading = frame ? analyzeCameraFrame(frame) : item;
     const accepted = !rejectPending && (!state.visionEnabled || Boolean(reading?.tray));
     rejectPending = false;
@@ -718,6 +733,7 @@ export function createSimulation(initial = {}) {
 
   function advanceProducts(displacement) {
     const buffered = state.feedMode === 'buffered';
+    const scanX = scanPosition(state.feedMode);
     let previousX = !captured && isOnBelt(state.object) ? state.object.x : -Infinity;
     let spacingAtPusher = false;
     for (const item of state.beltItems) {
@@ -737,7 +753,7 @@ export function createSimulation(initial = {}) {
         // The encoder advances even when a piece waits behind the pusher.
         if (!buffered && item.status === 'tracked') item.heldTravel = (item.heldTravel ?? 0) + item.x - unimpededX;
       } else item.x += displacement;
-      if (item.status === 'incoming' && item.x <= cameraScanX) scanProduct(item);
+      if (item.status === 'incoming' && item.x <= scanX) scanProduct(item);
       if (item.status === 'rejected' && item.x <= rejectStation.x + EPS) {
         item.x = rejectStation.x;
         if (!rejectMotion) beginRejectPush(item);
@@ -1029,7 +1045,7 @@ export function createSimulation(initial = {}) {
     }
     Object.assign(object, { x, y, z, yaw, visible: x >= beltOutlet - EPS });
     state.target = [x, y, z, yaw];
-    if (!state.visionEnabled && !state.camera && x <= cameraScanX + EPS) {
+    if (!state.visionEnabled && !state.camera && x <= scanPosition(state.feedMode) + EPS) {
       state.camera = { x, y, z, yaw, time: state.time, encoder: state.encoder, accepted: true };
       state.queueLength = 1;
       object.status = 'tracked';
@@ -1131,7 +1147,7 @@ export function createSimulation(initial = {}) {
       const nextEdge = plan?.edges.find((time) => time > state.time + EPS)
         ?? (state.phase === 'feeding' ? Infinity : state.duration);
       const scanTime = !state.visionEnabled && !state.camera && state.phase !== 'feeding'
-        ? conveyorArrival(objectStart[0], cameraScanX, state.beltSpeed) : Infinity;
+        ? conveyorArrival(state.workpiece.x, scanPosition(state.feedMode), state.beltSpeed) : Infinity;
       const untilScan = scanTime > state.time + EPS ? scanTime - state.time : Infinity;
       const h = Math.min(MAX_STEP, nextEdge - state.time, untilScan);
       if (plan) {
@@ -1221,7 +1237,7 @@ export function createSimulation(initial = {}) {
     const differsArmSpeed = Math.abs(armSpeed - state.baseArmSpeed) > EPS;
     const differsPlanner = obstaclePreset !== state.obstaclePreset || objective !== state.objective
       || profile !== state.profile || visionEnabled !== state.visionEnabled || visionSeed !== state.visionSeed
-      || visionShape !== state.visionShape;
+      || visionShape !== state.visionShape || feedMode !== state.feedMode;
     if (Math.abs(speed - state.beltSpeed) > EPS || differsArmSpeed || differsPlanner || payload !== state.payload) {
       if (state.vacuumOn || state.fault || state.time > EPS) return false;
       const obstacles = obstaclePresets[obstaclePreset];
@@ -1230,7 +1246,7 @@ export function createSimulation(initial = {}) {
         log('guard', 'Tư thế hiện tại không đủ khoảng hở để đặt trụ này.', 'warn');
         return false;
       }
-      const specimen = prepareWorkpiece(state.cycle, { visionEnabled, visionSeed, visionShape });
+      const specimen = prepareWorkpiece(state.cycle, { visionEnabled, visionSeed, visionShape, feedMode });
       const alreadyRejected = state.phase === 'bypass';
       const next = planWorkpiece(speed, armSpeed, keepPose ? state.q : null,
         { ...specimen, visionEnabled, obstacles, objective, profile, payload }, alreadyRejected);
@@ -1319,10 +1335,11 @@ export function createSimulation(initial = {}) {
         log('guard', 'Lệnh JOG đi xuyên qua cấu hình kỳ dị.', 'warn');
         return false;
       }
+      const inlet = state.feedMode === 'buffered' ? geometry.buffer.beltInlet : beltInlet;
       for (let i = 1; i <= 12; i += 1) {
         const step = state.q.map((value, j) => j === axis ? value + delta * i / 12 : value);
         const [x, y, z] = forwardKinematics(step);
-        const lowBelt = x >= beltOutlet && x <= beltInlet && y >= 0.105 && y <= 0.195 && z < 0.113;
+        const lowBelt = x >= beltOutlet && x <= inlet && y >= 0.105 && y <= 0.195 && z < 0.113;
         const lowTray = x >= 0.11 && x <= (state.visionEnabled ? 0.39 : 0.27) && y >= -0.25 && y <= -0.13 && z < 0.11;
         if (Math.abs(Math.sin(step[1])) < SAFE_ELBOW || lowBelt || lowTray) {
           log('guard', 'Lệnh JOG bị chặn bởi vùng bảo vệ hoặc biên kỳ dị.', 'warn');

@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 import { createWorkspaceOverlay } from './workspace-overlay.mjs';
 import { partOutline, sortingTrays } from './vision.mjs';
-import { ENCODER_PITCH, geometry } from './simulation.mjs?v=reject-pusher';
+import { ENCODER_PITCH, geometry } from './simulation.mjs?v=six-buffer';
 
 const TAU = Math.PI * 2;
 const INITIAL_Q = [-1.139, 1.643, 0.030, 0.504];
@@ -10,8 +10,13 @@ const VIEWS = {
   top: { focus: [0.19, 0.02, -0.038], azimuth: 0.05, polar: 0.055, distance: 1.20 },
   workspace: { focus: [0.035, 0.10, 0], azimuth: 0, polar: 0.045, distance: 1.58 },
   camera: { focus: [0.43, 0.16, -0.17], azimuth: 0.70, polar: 0.90, distance: 0.77 },
-  buffer: { focus: [0.40, 0.12, -0.158], azimuth: 0.84, polar: 0.59, distance: 0.65 },
+  buffer: { focus: [0.535, 0.14, -0.154], azimuth: 0.48, polar: 0.57, distance: 0.79 },
   reject: { focus: [0.101, 0.098, -0.170], azimuth: -2.55, polar: 0.68, distance: 0.55 },
+};
+const BUFFERED_VIEWS = {
+  overview: { ...VIEWS.overview, focus: [0.31, 0.15, -0.078], distance: 1.29 },
+  top: { ...VIEWS.top, focus: [0.28, 0.02, -0.052], distance: 1.32 },
+  camera: { ...VIEWS.camera, focus: [0.61, 0.16, -0.17] },
 };
 
 const metal = (color, metallic = 0.38, roughness = 0.42) =>
@@ -178,7 +183,17 @@ function makePlatform(scene, materials) {
   id.position.set(-0.259, 0.0258, 0.294);
   id.rotation.x = -Math.PI / 2;
   root.add(id);
-  return root;
+
+  // Support the upstream conveyor legs and camera pedestal past the original platform.
+  const extensionLength = geometry.buffer.beltInlet - 0.638 + 0.035;
+  const extension = group(root, 0.465 + extensionLength / 2, 0, -0.14);
+  plate(extension, structure, extensionLength, 0.012, 0.336, 0.012, 0, 0.006, 0);
+  plate(extension, blueSteel, extensionLength - 0.006, 0.004, 0.324, 0.009, 0, 0.019, 0);
+  plate(extension, gunmetal, extensionLength - 0.012, 0.001, 0.310, 0.007, 0, 0.024, 0, 0.0005);
+  for (const x of [-extensionLength / 2 + 0.015, extensionLength / 2 - 0.015]) {
+    for (const z of [-0.138, 0.138]) round(extension, steel, 0.004, 0.0015, x, 0.027, z);
+  }
+  return extension;
 }
 
 function makeRobot(scene, m) {
@@ -247,11 +262,10 @@ function makeRobot(scene, m) {
   return { head, elbow, wrist, tool, left, right, vacuumLamp };
 }
 
-function makeBelt(scene, m) {
+function makeBelt(scene, m, maxX) {
   const { structure, steel, blueSteel, black, gunmetal, yellow, rubber } = m;
   const belt = group(scene, 0, 0, -0.150);
   const minX = geometry.beltOutlet;
-  const maxX = geometry.beltInlet;
   const center = (minX + maxX) / 2;
   const length = maxX - minX;
   plate(belt, structure, length + 0.028, 0.019, 0.156, 0.012, center, 0.075, 0);
@@ -269,12 +283,16 @@ function makeBelt(scene, m) {
         block(belt, blueSteel, end - start - 0.018, 0.002, 0.0015, middle, 0.095, z * 1.115, false);
       }
     }
-    for (const x of [minX + 0.012, 0.165, 0.267, 0.372, 0.482, maxX - 0.012]) {
+    const railFasteners = [minX + 0.012, 0.165, 0.267, 0.372, 0.482, maxX - 0.012];
+    if (maxX > geometry.beltInlet) railFasteners.push(0.585, 0.688);
+    for (const x of railFasteners) {
       if (z < 0 && x > exitStart && x < exitEnd) continue;
       round(belt, black, 0.0024, 0.0017, x, 0.1081, z);
     }
   }
-  for (const x of [minX + 0.036, maxX - 0.039]) {
+  const supportLocations = [minX + 0.036, maxX - 0.039];
+  if (maxX > geometry.beltInlet) supportLocations.push(center);
+  for (const x of supportLocations) {
     for (const z of [-0.050, 0.050]) {
       block(belt, structure, 0.019, 0.053, 0.020, x, 0.052, z);
       plate(belt, blueSteel, 0.035, 0.002, 0.037, 0.003, x, 0.0265, z);
@@ -291,7 +309,7 @@ function makeBelt(scene, m) {
   round(belt, blueSteel, 0.010, 0.024, maxX - 0.012, 0.074, 0.125).rotation.x = Math.PI / 2;
 
   const pitch = 0.023;
-  const lineCount = 22;
+  const lineCount = Math.floor((length - 0.006) / pitch);
   const tracks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.001, 0.0004, 0.112),
     metal(0x557584, 0.09, 0.62), lineCount);
   tracks.receiveShadow = true;
@@ -315,7 +333,7 @@ function makeBelt(scene, m) {
   const name = label('CONVEYOR  /  −X', 0.190, { size: 48, background: '#233948' });
   name.position.set(0.338, 0.084, 0.079);
   belt.add(name);
-  return update;
+  return { belt, update };
 }
 
 function makeRejectStation(scene, m) {
@@ -373,7 +391,7 @@ function makeRejectStation(scene, m) {
 }
 
 function makeBufferMarker(scene) {
-  const { bufferX, visionMount: { scanX, scanY } } = geometry;
+  const { bufferX, buffer: { scanX, capacity, spacing }, visionMount: { scanY } } = geometry;
   const marker = group(scene, 0, 0.1085, -scanY);
   const length = scanX - bufferX;
   const center = (scanX + bufferX) / 2;
@@ -385,6 +403,9 @@ function makeBufferMarker(scene) {
   surface.rotation.x = -Math.PI / 2;
   for (const z of [-width / 2, width / 2]) {
     block(marker, edge, length, 0.0008, 0.0025, center, 0.0005, z, false);
+    for (let index = 0; index < capacity; index += 1) {
+      block(marker, edge, 0.003, 0.0008, 0.010, bufferX + index * spacing, 0.0006, z * 0.88, false);
+    }
   }
   const releaseStripe = new THREE.MeshBasicMaterial({ color: 0xffe9b0, toneMapped: false });
   block(marker, releaseStripe, 0.008, 0.0008, width, bufferX, 0.0005, 0, false);
@@ -454,7 +475,7 @@ function makeVision(scene, m) {
     [0, lensBottom, 0], [0, 0.107, -0.049],
     [0, lensBottom, 0], [0, 0.107, 0.049],
   ], 0x51ffdf, 0.30);
-  return beamMat;
+  return { mount: root, beam: beamMat };
 }
 
 function makeOutput(scene, m) {
@@ -616,13 +637,14 @@ export function createScene(canvas) {
   grid.material.transparent = true;
   grid.material.opacity = 0.29;
   scene.add(grid);
-  makePlatform(scene, materials);
+  const platformExtension = makePlatform(scene, materials);
   const robot = makeRobot(scene, materials);
-  const belt = makeBelt(scene, materials);
+  const freeBelt = makeBelt(scene, materials, geometry.beltInlet);
+  const bufferedBelt = makeBelt(scene, materials, geometry.buffer.beltInlet);
   const updateRejectStation = makeRejectStation(scene, materials);
   const updateBufferMarker = makeBufferMarker(scene);
   const updateBufferStop = makeBufferStop(scene, materials);
-  const beam = makeVision(scene, materials);
+  const vision = makeVision(scene, materials);
   const outputs = makeOutput(scene, materials);
   const beacon = makeBeacon(scene, materials);
   const tracking = makePart(scene, materials);
@@ -639,6 +661,7 @@ export function createScene(canvas) {
     focus: new THREE.Vector3(...VIEWS.overview.focus),
   };
   let selectedView = 'overview';
+  let bufferedLayout = false;
   let drag = null;
   let removed = false;
 
@@ -651,14 +674,18 @@ export function createScene(canvas) {
     renderer.render(scene, camera);
   }
 
-  function setView(name) {
-    const preset = VIEWS[name];
+  function applyView(name) {
+    const preset = (bufferedLayout && BUFFERED_VIEWS[name]) || VIEWS[name];
     if (!preset) return;
     selectedView = name;
     view.azimuth = preset.azimuth;
     view.polar = preset.polar;
     view.distance = preset.distance;
     view.focus.set(...preset.focus);
+  }
+
+  function setView(name) {
+    applyView(name);
     render();
   }
 
@@ -685,6 +712,14 @@ export function createScene(canvas) {
     updateObstaclePosts(state.obstacles);
     updateRejectStation(state.rejectPusher);
     const buffered = state.feedMode === 'buffered';
+    if (buffered !== bufferedLayout) {
+      bufferedLayout = buffered;
+      if (Object.hasOwn(BUFFERED_VIEWS, selectedView)) applyView(selectedView);
+    }
+    platformExtension.visible = buffered;
+    freeBelt.belt.visible = !buffered;
+    bufferedBelt.belt.visible = buffered;
+    vision.mount.position.x = buffered ? geometry.buffer.scanX : geometry.visionMount.scanX;
     updateBufferMarker(buffered, state.bufferCongested);
     updateBufferStop(buffered, state.bufferStopLift ?? 0);
     const q = state.q || INITIAL_Q;
@@ -736,9 +771,10 @@ export function createScene(canvas) {
     for (let i = 0; i < beacon.length; i++) {
       beacon[i].scale.x = beacon[i].scale.z = light === i ? 1.12 : 0.84;
     }
-    beam.opacity = state.fault ? 0.03 : state.running ? 0.11 : 0.05;
+    vision.beam.opacity = state.fault ? 0.03 : state.running ? 0.11 : 0.05;
     const travel = Number.isFinite(state.beltTravel) ? state.beltTravel : geometry.beltDirection * (state.encoder || 0) * ENCODER_PITCH;
-    belt(travel);
+    const belt = buffered ? bufferedBelt : freeBelt;
+    belt.update(travel);
     render();
   }
 

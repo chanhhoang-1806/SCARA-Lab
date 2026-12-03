@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#142332">
   <title>SCARA Lab · Dây chuyền gắp trên băng tải</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=reject-pusher">
+  <link rel="stylesheet" href="styles.css?v=six-buffer">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -50,24 +50,27 @@
           <h2 id="buffer-title">Vùng đệm băng tải</h2>
           <p id="buffer-condition" role="status">Vật chờ trước vạch nhả. Robot xong lượt gắp mới nhả vật đầu hàng.</p>
         </div>
-        <div class="buffer-flow" role="img" aria-label="Camera nhận dạng tại X bằng 530 mm. Vật đi theo chiều âm X qua đoạn chờ dài 145 mm. Tâm vật ở X bằng 385 mm khi chờ nhả vào vùng gắp.">
-          <span class="buffer-step">Camera <small>530 mm</small></span><span aria-hidden="true">←</span>
-          <span class="buffer-step buffer-hold">Đoạn chờ <small>145 mm</small></span><span aria-hidden="true">←</span>
+        <div class="buffer-flow" role="img" aria-label="Camera nhận dạng tại X bằng 710 mm. Vật đi theo chiều âm X qua đoạn chờ dài 325 mm có sức chứa 6 vật. Tâm vật đầu hàng ở X bằng 385 mm khi chờ nhả vào vùng gắp.">
+          <span class="buffer-step">Camera <small>710 mm</small></span><span aria-hidden="true">←</span>
+          <span class="buffer-step buffer-hold">Đoạn chờ <small>325 mm · 6 vật</small></span><span aria-hidden="true">←</span>
           <span class="buffer-step">Vạch nhả <small>Tâm vật · 385 mm</small></span><span aria-hidden="true">←</span>
           <span class="buffer-step">Vùng gắp</span>
         </div>
         <div class="buffer-actions">
-          <output id="buffer-count">0 vật chờ gắp</output>
+          <output id="buffer-occupancy">0/6 vật trong vùng đệm</output>
           <div class="buffer-buttons">
             <button type="button" class="button secondary" id="buffer-focus" data-view="buffer" aria-pressed="false" aria-controls="view-stage"><svg aria-hidden="true"><use href="#i-top"/></svg>Xem cận cảnh</button>
-            <button type="button" class="button danger" id="buffer-demo" title="Cấp 12 vật rồi tạm dừng khi vùng đệm đầy"><svg aria-hidden="true"><use href="#i-play"/></svg>Thử ùn tắc</button>
+            <button type="button" class="button danger" id="buffer-demo" title="Cấp 18 vật rồi tạm dừng khi vùng đệm đủ 6 vật"><svg aria-hidden="true"><use href="#i-play"/></svg>Thử ùn tắc</button>
           </div>
         </div>
         <div class="buffer-queue">
           <div class="buffer-queue-head">
             <h3 id="buffer-queue-title">Hàng chờ gắp</h3>
             <p id="buffer-queue-detail">Chưa có vật. Bấm Thêm sản phẩm để xếp hàng.</p>
-            <p class="buffer-stop-state" id="buffer-stop-state" role="status">Tấm chặn đang hạ</p>
+            <div class="buffer-queue-state">
+              <output id="buffer-count">0 vật chờ gắp trong lô</output>
+              <p class="buffer-stop-state" id="buffer-stop-state" role="status">Tấm chặn đang hạ</p>
+            </div>
           </div>
           <ol class="buffer-queue-items" id="buffer-queue-items" role="list" aria-labelledby="buffer-queue-title"></ol>
           <div class="buffer-queue-pages" id="buffer-queue-pages" hidden>
@@ -320,6 +323,6 @@
     </section>
     <footer class="footer"><span>SCARA LAB <span>·</span> Đồ án EE3065</span><span>Đơn vị hiển thị mm, độ và giây · Mô phỏng học tập</span></footer>
   </main>
-  <script type="module" src="app.mjs?v=reject-pusher"></script>
+  <script type="module" src="app.mjs?v=six-buffer"></script>
 </body>
 </html>

@@ -104,7 +104,8 @@ h1 { font-size: clamp(2.1rem, 3.35vw, 3.25rem); line-height: 1.04; letter-spacin
 .buffer-guide[data-congested="true"] .buffer-hold { background: #a93033; color: #fff7f4; }
 .buffer-actions { display: grid; justify-items: center; gap: 5px; }
 .buffer-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; }
-.buffer-actions output { font-size: .79rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.buffer-actions output { padding: 2px 8px; border: 1px solid #e0bb72; border-radius: 5px; background: #fffdf7; font-size: .84rem; font-weight: 740; font-variant-numeric: tabular-nums; }
+.buffer-guide[data-congested="true"] .buffer-actions output { border-color: #ca615e; color: #972b2c; }
 .buffer-buttons .button { min-height: 34px; }
 .buffer-buttons .button.secondary { border-color: #e0bb72; background: #fffdf7; color: #54381a; }
 .buffer-buttons .button.secondary.active, .buffer-buttons .button.secondary:hover:not(:disabled) { background: #ffe4ae; border-color: #ce9a43; }
@@ -112,7 +113,8 @@ h1 { font-size: clamp(2.1rem, 3.35vw, 3.25rem); line-height: 1.04; letter-spacin
 .buffer-queue-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
 .buffer-queue-head h3, .buffer-queue-head p { margin: 0; font-size: .81rem; }
 .buffer-queue-head p { color: #675442; }
-.buffer-queue-head .buffer-stop-state { margin-left: auto; padding: 2px 7px; border: 1px solid #d4dadb; border-radius: 4px; background: #f4f7f7; color: #435a64; font-weight: 650; }
+.buffer-queue-state { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; margin-left: auto; font-size: .81rem; font-weight: 650; }
+.buffer-queue-head .buffer-stop-state { padding: 2px 7px; border: 1px solid #d4dadb; border-radius: 4px; background: #f4f7f7; color: #435a64; font-weight: 650; }
 .buffer-stop-state[data-raised="true"] { border-color: #8cc1cd; background: #dff5fa; color: #235665; }
 .buffer-queue-items { display: flex; flex-wrap: wrap; gap: 5px; padding: 0; margin: 7px 0 0; list-style: none; }
 .buffer-queue-items:empty { margin: 0; }
@@ -318,6 +320,7 @@ td { white-space: nowrap; }
   .buffer-actions { display: flex; flex-wrap: wrap; grid-column: 1; grid-row: 3; justify-content: space-between; align-items: center; }
   .buffer-buttons { justify-content: start; }
   .buffer-queue { grid-row: 4; }
+  .buffer-queue-state { margin-left: 0; }
   .buffer-flow { gap: 4px; }
   .buffer-step { font-size: .72rem; }
   .brand { gap: 5px; letter-spacing: .045em; font-size: .89rem; }

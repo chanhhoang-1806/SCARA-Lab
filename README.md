@@ -32,7 +32,7 @@ Có thể chạy từ terminal bằng `python serve.py`. Để yêu cầu một 
 |---|---|---|
 | Gắp khi băng tải đang chạy | Chọn **Vận hành → Chạy tự động** | Vật tiếp tục dịch chuyển trong pha **Đồng tốc**. Đầu gắp đi cùng vật trước khi nâng. |
 | Thử băng tải quá tải | Bấm **Thêm sản phẩm** nhiều lần hoặc nhập một số lượng lớn | Các vật chạy đồng thời trên băng. Robot tăng tốc ở lượt kế tiếp và thống kê vật bỏ lỡ lượt gắp. |
-| Cấp vật có vùng đệm | Chọn **Có vùng đệm · 3 giây**, nhập 7 rồi bấm **Thêm sản phẩm** | Robot giữ các vật chờ phía trước vùng gắp và cấp lần lượt. Theo dõi **Chu kỳ gắp gần nhất** và **Bỏ lỡ lượt gắp**. |
+| Lấp đầy vùng đệm | Chọn **Có vùng đệm · 3 giây** và bấm **Thử ùn tắc** để cấp 18 vật | Mô phỏng tạm dừng khi đoạn chờ có đủ 6 vật. Bấm **Chạy tiếp** để quan sát robot nhận lần lượt từng vật. |
 | Phân loại hai sản phẩm | Chọn **Hỗn hợp hai loại** tại mục **Vật gắp** | Chữ L xanh vào A, chữ nhật cam vào B. Hai bộ đếm tăng riêng. |
 | Căn hướng bằng q4 | Chọn **Chữ L xanh · Khay A** hoặc **Chữ nhật cam · Khay B** | Xem góc vật trên ảnh, hướng đầu gắp và sai số góc khi thả. **Đổi lô vật** để thử góc khác. |
 | Kiểm tra vùng làm việc | Bật **Vùng làm việc** hoặc chọn góc nhìn **Từ trên** | Thấy lỗ quanh đế, biên xa và phần vùng khuyết phía sau. |
@@ -137,7 +137,7 @@ flowchart LR
 | **A** | Chữ L màu xanh | (190, −190, 125) mm |
 | **B** | Chữ nhật màu cam | (320, −190, 125) mm |
 
-Hình dạng và màu phải khớp cùng một khay. Camera đặt ở đầu cấp tại X = 530 mm. Vỏ camera và chân đỡ nằm ngoài vùng quét của robot. Vật đi theo chiều −X, từ đầu cấp qua vùng gắp đến đầu ra tại X = 52 mm.
+Hình dạng và màu phải khớp cùng một khay. Camera đặt ở đầu cấp tại X = 710 mm ở chế độ **Có vùng đệm** và X = 530 mm ở chế độ **Cấp tự do**. Vỏ camera và chân đỡ nằm ngoài vùng quét của robot. Vật đi theo chiều −X, từ đầu cấp qua vùng gắp đến đầu ra tại X = 52 mm.
 
 Khi camera đánh dấu sản phẩm lỗi, vật chuyển đỏ trong cảnh 3D và rời hàng đợi gắp. Băng đưa vật tới trạm tay đẩy ở X = 90 mm. Tay đẩy chuyển động theo +Y để đẩy vật vào khay lỗi bên hông, rồi thu về. Robot vẫn có thể xử lý các vật đạt. Bộ đếm **Đã vào khay lỗi** tăng khi vật tới khay. Bộ đếm **Vật bị đánh dấu loại** bao gồm cả các trường hợp bị loại trong quá trình gắp.
 
@@ -153,11 +153,13 @@ Chọn **Cấp tự do · 3 giây** và bấm **Chạy tự động** hoặc **T
 
 Trước mỗi lượt gắp, hệ thống cộng số vật còn có thể gắp trên băng và số vật chờ khoảng trống ở đầu cấp. Với **3–5 vật**, tốc độ tăng **10 điểm phần trăm**. Từ **6 vật** trở lên, tốc độ tăng **25 điểm phần trăm**, tối đa **125%**. Khi còn **1–2 vật**, robot dùng tốc độ cơ sở.
 
-**Vùng đệm và chu kỳ 3 giây.** Vùng đệm là đoạn chờ **dài 145 mm**, tô **màu vàng** trên băng tải 3D, từ camera ở X = 530 mm đến vạch nhả ở X = 385 mm. Bấm **Xem cận cảnh** để thấy đoạn vàng và vạch nhả. Các vật đạt xếp hàng trước vạch nhả, giữ khoảng cách tâm 60 mm. Khi robot sẵn sàng và có quỹ đạo, vật đầu hàng đi vào đoạn băng gắp đang chạy. Mô hình đầu cấp định hướng vật trong khoảng ±35° trước khi camera đo. Nếu bố trí trụ chặn đường gắp, hệ thống giữ vật lại. Nếu giác hút mất áp trước khi nhấc vật, hệ thống giữ vật để gắp lại sau khi khôi phục.
+**Vùng đệm và chu kỳ 3 giây.** Vùng đệm là đoạn chờ **dài 325 mm**, tô **màu vàng** trên băng tải 3D, từ camera ở X = 710 mm đến vạch nhả ở X = 385 mm. Đoạn chờ chứa **6 vật**, giữ khoảng cách tâm 60 mm. Bấm **Xem cận cảnh** để thấy hàng vật và vạch nhả. Khi robot sẵn sàng và có quỹ đạo, vật đầu hàng đi vào đoạn băng gắp đang chạy. Mô hình đầu cấp định hướng vật trong khoảng ±35° trước khi camera đo. Nếu bố trí trụ chặn đường gắp, hệ thống giữ vật lại. Nếu giác hút mất áp trước khi nhấc vật, hệ thống giữ vật để gắp lại sau khi khôi phục.
 
-**Hàng chờ gắp** hiển thị một ô cho mỗi sản phẩm đang chờ, theo thứ tự nhả. Ô vàng là vật đã lên băng tải. Các ô còn lại là vật hệ thống đã nhận và đang giữ chờ cấp khi băng còn chỗ. Ví dụ, thêm 7 sản phẩm sẽ hiện ngay 7 ô dù đoạn vàng chỉ chứa tối đa 3 tâm vật với khoảng cách 60 mm. Số ô giảm khi vật đầu hàng đi vào lượt gắp hoặc camera phát hiện sản phẩm lỗi. Với lô dài, dùng nút mũi tên để xem tiếp các ô chờ.
+**Vật trong vùng đệm** đếm số vật đạt đang ở đoạn chờ so với sức chứa 6. **Hàng chờ gắp** hiển thị mỗi sản phẩm đang chờ trong lô theo thứ tự nhả. Ô vàng là vật đã lên băng tải. Các ô còn lại là vật hệ thống giữ ở đầu cấp để đưa lên băng khi có chỗ. Số ô giảm khi vật đầu hàng đi vào lượt gắp hoặc camera phát hiện sản phẩm lỗi. Với lô dài, dùng nút mũi tên để xem tiếp các ô chờ.
 
-**Thử ùn tắc** thêm 12 vật và mở góc cận cảnh. Khi cả ba vị trí chờ ở vạch nhả đã đầy và còn vật chờ cấp, đoạn băng và các ô tương ứng chuyển đỏ. Mô phỏng tạm dừng khi robot đang giữ một vật và vùng đệm đầy. Bấm **Chạy tiếp** để quan sát vật đầu hàng đi vào vùng gắp sau khi robot kết thúc lượt hiện tại.
+**Thử ùn tắc** thêm 18 vật và mở góc cận cảnh. Khi cả sáu vị trí trước vạch nhả đã đầy và còn vật chờ cấp, vùng đệm chuyển đỏ. Mô phỏng tạm dừng khi robot đang giữ một vật và vùng đệm đầy. Bấm **Chạy tiếp** để quan sát vật đầu hàng đi vào vùng gắp sau khi robot kết thúc lượt hiện tại.
+
+Trong ca thử mặc định ở tốc độ băng **0,09 m/s**, lúc tạm dừng có **6 vật trong vùng đệm**, 11 vật ở đầu cấp và 1 vật robot đang giữ. Khi chạy tiếp, robot đặt đủ 18 vật trong các chu kỳ 3,00 giây. Bộ đếm **Bỏ lỡ lượt gắp** bằng 0.
 
 Tấm chặn trong suốt nhô lên ở đầu vùng đệm khi vật tiến đến vị trí chờ. Tấm hạ xuống dưới mặt băng để vật đã được nhả hoặc sản phẩm lỗi đi qua. Góc **Xem cận cảnh** cho thấy tấm chặn và hàng vật phía sau.
 

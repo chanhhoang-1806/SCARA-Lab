@@ -259,31 +259,43 @@ test('adding product keeps the ongoing trajectory and moves physical pieces unde
   assert.equal(state.batchComplete, true);
 });
 
-test('buffered feeding holds products and places every piece in three-second cycles', () => {
+test('the six-position buffer holds a full queue and places every piece in three-second cycles', () => {
+  const batchSize = 15;
+  const waitingCenters = [0.385, 0.445, 0.505, 0.565, 0.625, 0.685];
+  assert.equal(geometry.buffer.capacity, waitingCenters.length);
+  close(geometry.buffer.scanX, .710);
   for (const [mode, speed, obstaclePreset] of [['ctc', .09, 'none'], ['pid', .14, 'two']]) {
     const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'buffered' });
     const { state } = sim;
     assert.ok(sim.configure({ mode, speed, obstaclePreset }));
-    assert.ok(sim.addProducts(7));
+    assert.ok(sim.addProducts(batchSize));
     const startedCycles = new Map();
-    let heldAtGate = false;
-    let observedCongestion = false;
+    let previousCongestedEncoder = null;
+    let heldFullQueue = false;
     let passedLoweredStop = false;
     assert.equal(state.bufferCongested, false);
+    assert.equal(state.bufferOccupancy, 0);
     assert.equal(state.bufferStopLift, 0);
-    for (let i = 0; i < 3500 && state.running; i += 1) {
+    advance(sim, .25);
+    assert.ok(state.camera.accepted);
+    close(state.camera.x, geometry.buffer.scanX, .002);
+    for (let i = 0; i < 6000 && state.running; i += 1) {
       if (state.captureTime !== null) {
         startedCycles.set(state.cycle, state.duration);
         close(state.captureTime - state.touchTime, .30);
       }
-      if (state.beltItems.some((item) => item.status === 'tracked' && Math.abs(item.x - geometry.bufferX) < 1e-8)) {
-        heldAtGate = true;
-      }
       if (state.bufferCongested) {
-        observedCongestion = true;
         assert.ok(state.pendingProducts > 0);
-        close(state.beltItems[0].x, geometry.bufferX);
+        assert.equal(state.bufferOccupancy, waitingCenters.length);
+        const stopped = state.beltItems.filter((item) => item.status === 'tracked'
+          && item.x >= geometry.bufferX - 1e-8 && item.x <= geometry.buffer.scanX);
+        assert.equal(stopped.length, waitingCenters.length);
+        stopped.forEach((item, index) => close(item.x, waitingCenters[index]));
+        if (previousCongestedEncoder !== null && state.encoder > previousCongestedEncoder) heldFullQueue = true;
+        previousCongestedEncoder = state.encoder;
         if (state.object.status === 'held') close(state.bufferStopLift, 1);
+      } else {
+        previousCongestedEncoder = null;
       }
       if (state.object.status === 'tracked' && Math.abs(state.object.x - geometry.bufferStopX) < 0.01) {
         passedLoweredStop = true;
@@ -291,18 +303,27 @@ test('buffered feeding holds products and places every piece in three-second cyc
       }
       sim.tick(.01);
     }
-    assert.equal(heldAtGate, true);
-    assert.equal(observedCongestion, true);
+    assert.equal(heldFullQueue, true);
     assert.equal(passedLoweredStop, true);
     assert.equal(state.bufferCongested, false);
-    assert.deepEqual([...startedCycles.values()], Array(7).fill(3));
+    assert.equal(state.bufferOccupancy, 0);
+    assert.deepEqual([...startedCycles.values()], Array(batchSize).fill(3));
     assert.equal(state.lastCycleDuration, 3);
-    assert.equal(state.placed, 7);
+    assert.equal(state.placed, batchSize);
     assert.equal(state.missed, 0);
     assert.equal(state.rejected, 0);
     assert.equal(state.onBeltCount, 0);
     assert.equal(state.fault, null);
     assert.equal(state.batchComplete, true);
+
+    assert.ok(sim.reset());
+    assert.ok(sim.configure({ feedMode: 'free' }));
+    assert.ok(sim.addProducts(1));
+    advance(sim, .25);
+    assert.ok(state.camera.accepted);
+    close(state.camera.x, .530, .002);
+    assert.equal(state.bufferCongested, false);
+    assert.equal(state.bufferOccupancy, 0);
   }
 });
 
@@ -311,7 +332,7 @@ test('a blocked buffer retains its products until the obstacle layout is correct
   const { state } = sim;
   assert.ok(sim.configure({ obstaclePreset: 'blocked' }));
   assert.ok(sim.addProducts(3));
-  advance(sim, 3);
+  advance(sim, 5);
   assert.equal(state.fault.kind, 'buffer');
   assert.equal(state.missed, 0);
   assert.equal(state.onBeltCount + state.pendingProducts, 3);
@@ -328,7 +349,7 @@ test('a buffered piece is retained and picked when a failed grip is cleared', ()
   const { state } = sim;
   assert.ok(sim.addProducts(3));
   assert.ok(sim.inject('vacuum'));
-  advance(sim, 4);
+  advance(sim, 6);
   assert.equal(state.fault.kind, 'vacuum');
   assert.equal(state.onBeltCount + state.pendingProducts, 3);
   assert.equal(state.rejected, 0);

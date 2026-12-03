@@ -1,4 +1,4 @@
-import { createSimulation, FAST_CYCLE_TIME } from './simulation.mjs?v=reject-pusher';
+import { createSimulation, FAST_CYCLE_TIME, geometry } from './simulation.mjs?v=six-buffer';
 import { createTelemetry } from './telemetry.mjs';
 import { workspaceBounds } from './workspace.mjs';
 import { createPlanningPanel } from './planning-panel.mjs';
@@ -23,6 +23,7 @@ const rejectDemo = $('reject-demo');
 const bufferPrev = $('buffer-prev');
 const bufferNext = $('buffer-next');
 const bufferPageSize = 24;
+const congestionDemoSize = 18;
 const mode = $('controller-mode');
 const payload = $('payload');
 const statePill = $('system-state');
@@ -85,7 +86,7 @@ function renderBufferQueue(onBelt, congested) {
   if (view === lastBufferView) return;
   lastBufferView = view;
 
-  write($('buffer-count'), format(waiting) + ' vật chờ gắp');
+  write($('buffer-count'), format(waiting) + ' vật chờ gắp trong lô');
   const beltLabel = congested ? ' trên băng (ô đỏ) · ' : ' trên băng (ô vàng) · ';
   write($('buffer-queue-detail'), waiting > 0
     ? format(onBelt) + beltLabel + format(awaitingFeed) + ' chờ cấp vào băng'
@@ -185,8 +186,8 @@ function renderUI() {
     : stopLift > 0 ? 'Tấm chặn đang nâng' : 'Tấm chặn đang hạ');
   bufferDemo.disabled = alarm || pauseAtCongestion;
   rejectDemo.disabled = alarm || rejectDemoCount !== null || !(ready || batchComplete);
-  write($('buffer-condition'), congested ? 'ÙN TẮC VÙNG ĐỆM · Hàng chờ đã đầy.'
-    : pauseAtCongestion ? 'Đang cấp 12 vật để tạo cảnh ùn tắc.'
+  write($('buffer-condition'), congested ? 'ÙN TẮC VÙNG ĐỆM · Đã đủ ' + format(geometry.buffer.capacity) + ' vật.'
+    : pauseAtCongestion ? 'Đang cấp ' + format(congestionDemoSize) + ' vật để tạo cảnh ùn tắc.'
       : 'Vật chờ trước vạch nhả. Robot xong lượt gắp mới nhả vật đầu hàng.');
   write($('feed-status'), !state.liveFeed ? 'Bấm Thêm sản phẩm để cấp vật.'
     : format(state.onBeltCount) + ' trên băng · ' + format(state.pendingProducts) + ' chờ cấp');
@@ -233,6 +234,7 @@ function renderUI() {
   const tracked = state.beltItems.filter((item) => item.status === 'tracked').length;
   write($('queue-count'), format(state.queueLength + tracked));
   if (buffered) {
+    write($('buffer-occupancy'), format(state.bufferOccupancy) + '/' + format(geometry.buffer.capacity) + ' vật trong vùng đệm');
     const incoming = state.beltItems.filter((item) => item.status === 'incoming').length;
     renderBufferQueue(tracked + incoming, congested);
   }
@@ -294,7 +296,7 @@ bufferNext.addEventListener('click', () => { bufferPage += 1; renderUI(); });
 
 function startCongestionDemo() {
   if (state.feedMode !== 'buffered' || state.fault || pauseAtCongestion) return;
-  if (!sim.addProducts(12)) {
+  if (!sim.addProducts(congestionDemoSize)) {
     notice = 'Không thể thêm lô thử vào hàng chờ hiện tại.';
     refresh();
     return;
@@ -456,7 +458,7 @@ $('download-trace').addEventListener('click', () => telemetry.download());
 
 async function loadView() {
   try {
-    const { createScene } = await import('./scene.mjs?v=reject-pusher');
+    const { createScene } = await import('./scene.mjs?v=six-buffer');
     scene = createScene($('scene-canvas'));
     setWorkspaceVisible(workspaceVisible);
     chooseView(selectedView);
