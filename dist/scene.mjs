@@ -104,7 +104,7 @@ function boltCircle(parent, steel, radius, centerX, height, count = 6, size = 0.
   }
 }
 
-function label(text, width, options = {}) {
+function labelTexture(text, options) {
   const canvas = document.createElement('canvas');
   canvas.width = 768;
   canvas.height = 128;
@@ -121,8 +121,12 @@ function label(text, width, options = {}) {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
+  return texture;
+}
+
+function label(text, width, options = {}) {
   const material = new THREE.MeshBasicMaterial({
-    map: texture,
+    map: labelTexture(text, options),
     transparent: !options.background,
     side: THREE.DoubleSide,
     depthWrite: Boolean(options.background),
@@ -304,6 +308,30 @@ function makeBelt(scene, m) {
   name.position.set(0.338, 0.084, 0.079);
   belt.add(name);
   return update;
+}
+
+function makeBufferMarker(scene) {
+  const { bufferX, visionMount: { scanX, scanY } } = geometry;
+  const marker = group(scene, 0, 0.1085, -scanY);
+  const length = scanX - bufferX;
+  const center = (scanX + bufferX) / 2;
+  const width = 0.096;
+  const color = 0xffc568;
+  const fill = new THREE.MeshBasicMaterial({ color, opacity: 0.33, transparent: true, depthWrite: false, toneMapped: false });
+  const edge = new THREE.MeshBasicMaterial({ color, toneMapped: false });
+  const surface = mesh(marker, new THREE.PlaneGeometry(length, width), fill, center, 0, 0, false);
+  surface.rotation.x = -Math.PI / 2;
+  for (const z of [-width / 2, width / 2]) {
+    block(marker, edge, length, 0.0008, 0.0025, center, 0.0005, z, false);
+  }
+  block(marker, edge, 0.006, 0.0008, width, bufferX, 0.0005, 0, false);
+  lineSegments(marker, [[center, 0.001, width / 2], [center, 0.05, 0.085]], color);
+  const map = labelTexture('VÙNG ĐỆM', { size: 91, color: '#23190c', background: '#ffc568' });
+  const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map, toneMapped: false }));
+  badge.position.set(center, 0.057, 0.085);
+  badge.scale.set(0.144, 0.024, 1);
+  marker.add(badge);
+  return marker;
 }
 
 function makeVision(scene, m) {
@@ -507,12 +535,7 @@ export function createScene(canvas) {
   makePlatform(scene, materials);
   const robot = makeRobot(scene, materials);
   const belt = makeBelt(scene, materials);
-  const bufferMarker = group(scene);
-  lineSegments(bufferMarker, [
-    [geometry.bufferX, 0.108, -0.198], [geometry.bufferX, 0.108, -0.102],
-    [geometry.bufferX, 0.108, -0.198], [geometry.visionMount.scanX, 0.108, -0.198],
-    [geometry.bufferX, 0.108, -0.102], [geometry.visionMount.scanX, 0.108, -0.102],
-  ], 0x7df1cb, 0.85);
+  const bufferMarker = makeBufferMarker(scene);
   const beam = makeVision(scene, materials);
   const outputs = makeOutput(scene, materials);
   const beacon = makeBeacon(scene, materials);

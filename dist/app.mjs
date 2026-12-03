@@ -1,4 +1,4 @@
-import { createSimulation, FAST_CYCLE_TIME } from './simulation.mjs?v=dual-cycle';
+import { createSimulation, FAST_CYCLE_TIME, geometry } from './simulation.mjs?v=dual-cycle';
 import { createTelemetry } from './telemetry.mjs';
 import { workspaceBounds } from './workspace.mjs';
 import { createPlanningPanel } from './planning-panel.mjs';
@@ -130,6 +130,9 @@ function renderUI() {
       : batchComplete ? 'Đã xử lý hết lô. Thêm sản phẩm để chạy tiếp.' : 'Khởi động chu kỳ gắp tự động.'));
   feedMode.disabled = !ready;
   feedMode.value = state.feedMode;
+  const buffered = state.feedMode === 'buffered';
+  $('buffer-guide').hidden = !buffered;
+  $('buffer-legend').hidden = !buffered;
   write($('feed-status'), !state.liveFeed ? 'Bấm Thêm sản phẩm để cấp vật.'
     : format(state.onBeltCount) + ' trên băng · ' + format(state.pendingProducts) + ' chờ cấp');
   const cycleInfo = state.lastCycleDuration !== null
@@ -172,8 +175,12 @@ function renderUI() {
   $('fault-detail').hidden = !alarm;
   write($('fault-detail'), state.fault?.message ?? '');
   write($('object-state'), objectNames[state.object.status] ?? 'Chờ robot chọn vật');
-  const tracked = state.beltItems.filter((item) => item.status === 'tracked').length;
-  write($('queue-count'), format(state.queueLength + tracked));
+  const tracked = state.beltItems.filter((item) => item.status === 'tracked');
+  write($('queue-count'), format(state.queueLength + tracked.length));
+  if (buffered) {
+    const inBuffer = tracked.filter(({ x }) => x >= geometry.bufferX && x <= geometry.visionMount.scanX).length;
+    write($('buffer-count'), format(inBuffer) + ' vật trong vùng đệm');
+  }
   write($('missed-count'), format(state.missed));
   write($('reject-count'), format(state.rejected));
   write($('camera-target'), state.camera?.accepted && !state.vacuumOn && state.object.status === 'tracked'
@@ -348,7 +355,7 @@ $('download-trace').addEventListener('click', () => telemetry.download());
 
 async function loadView() {
   try {
-    const { createScene } = await import('./scene.mjs?v=dual-cycle');
+    const { createScene } = await import('./scene.mjs?v=buffer-guide');
     scene = createScene($('scene-canvas'));
     setWorkspaceVisible(workspaceVisible);
     chooseView(selectedView);

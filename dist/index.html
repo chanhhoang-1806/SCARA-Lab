@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#142332">
   <title>SCARA Lab · Dây chuyền gắp trên băng tải</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=buffered-cycle">
+  <link rel="stylesheet" href="styles.css?v=buffer-guide">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -62,9 +62,16 @@
             <div class="stage-marker"><span id="stage-lamp"></span><span id="stage-status">CHỜ BẮT ĐẦU</span></div>
             <button type="button" class="button stage-action" id="stage-start"><svg><use href="#i-play"/></svg><span>Chạy tự động</span></button>
             <div class="stage-time"><span>THỜI GIAN CHU KỲ</span><strong id="cycle-clock">0,00 <small>s</small></strong></div>
-            <div class="stage-footer"><span><i class="stage-swatch robot"></i> Robot</span><span><i class="stage-swatch object"></i> Vật gắp</span><span><i class="stage-swatch vision"></i> Vùng quét</span><span id="workspace-legend" hidden><i class="stage-swatch reach"></i> Vùng TCP</span></div>
+            <div class="stage-footer"><span><i class="stage-swatch robot"></i> Robot</span><span><i class="stage-swatch object"></i> Vật gắp</span><span><i class="stage-swatch vision"></i> Vùng quét</span><span id="buffer-legend"><i class="stage-swatch buffer"></i> Vùng đệm</span><span id="workspace-legend" hidden><i class="stage-swatch reach"></i> Vùng TCP</span></div>
             <p class="stage-hint">Kéo để xoay · Cuộn để thu phóng</p>
             <p id="scene-error" class="scene-error" hidden></p>
+          </div>
+          <div class="buffer-guide" id="buffer-guide">
+            <div class="buffer-guide-head">
+              <p class="buffer-flow">Camera <span aria-hidden="true">→</span> <strong>Vùng đệm</strong> <span aria-hidden="true">→</span> Vùng gắp</p>
+              <output id="buffer-count">0 vật trong vùng đệm</output>
+            </div>
+            <p>Vùng màu vàng là đoạn băng để sản phẩm đạt xếp hàng trước vạch nhả X = 385 mm. Khi robot sẵn sàng, từng vật đi tiếp vào vùng gắp.</p>
           </div>
           <div class="readouts">
             <div><span>Băng tải · −X</span><strong id="readout-speed">0,090 <small>m/s</small></strong></div>
@@ -284,6 +291,6 @@
     </section>
     <footer class="footer"><span>SCARA LAB <span>·</span> Đồ án EE3065</span><span>Đơn vị hiển thị mm, độ và giây · Mô phỏng học tập</span></footer>
   </main>
-  <script type="module" src="app.mjs?v=dual-cycle"></script>
+  <script type="module" src="app.mjs?v=buffer-guide"></script>
 </body>
 </html>
