@@ -17,6 +17,7 @@ const armSpeed = $('arm-speed');
 const armSpeedHelp = $('arm-speed-help');
 const productCount = $('product-count');
 const feedMode = $('feed-mode');
+const bufferFocus = $('buffer-focus');
 const mode = $('controller-mode');
 const payload = $('payload');
 const statePill = $('system-state');
@@ -53,7 +54,7 @@ const objectNames = {
 const jointLegend = $('trace-legend').innerHTML;
 let lastEvent = null;
 let scene = null;
-let selectedView = 'overview';
+let selectedView = location.hash === '#buffer' ? 'buffer' : 'overview';
 let workspaceVisible = false;
 let lastFrame = null;
 let lastReadout = 0;
@@ -247,7 +248,10 @@ function reconfigure(options) {
   refresh();
 }
 speed.addEventListener('change', () => reconfigure({ speed: Number(speed.value) }));
-feedMode.addEventListener('change', () => reconfigure({ feedMode: feedMode.value }));
+feedMode.addEventListener('change', () => {
+  reconfigure({ feedMode: feedMode.value });
+  if (state.feedMode === 'free' && selectedView === 'buffer') chooseView('overview');
+});
 armSpeed.addEventListener('input', () => showArmPercent(armSpeed.valueAsNumber));
 armSpeed.addEventListener('change', () => {
   reconfigure({ armSpeed: armSpeed.valueAsNumber / 100 });
@@ -301,7 +305,10 @@ function setWorkspaceVisible(visible) {
   scene?.setWorkspaceVisible(visible);
 }
 
-for (const button of viewButtons) button.addEventListener('click', () => chooseView(button.dataset.view));
+for (const button of viewButtons) button.addEventListener('click', () => {
+  chooseView(button.dataset.view);
+  if (button === bufferFocus) $('view-title').scrollIntoView({ block: 'nearest' });
+});
 workspaceButton.addEventListener('click', () => {
   setWorkspaceVisible(!workspaceVisible);
   if (selectedView === 'top') chooseView('top');
@@ -355,7 +362,7 @@ $('download-trace').addEventListener('click', () => telemetry.download());
 
 async function loadView() {
   try {
-    const { createScene } = await import('./scene.mjs?v=buffer-guide');
+    const { createScene } = await import('./scene.mjs?v=buffer-focus');
     scene = createScene($('scene-canvas'));
     setWorkspaceVisible(workspaceVisible);
     chooseView(selectedView);
@@ -364,6 +371,7 @@ async function loadView() {
     const info = $('scene-error');
     info.hidden = false;
     workspaceButton.disabled = true;
+    bufferFocus.disabled = true;
     showWorkspace.disabled = true;
     $('preview-path').disabled = true;
     write(info, 'Không mở được cảnh 3D. Thử trình duyệt hỗ trợ tăng tốc WebGL. Điều khiển và đồ thị vẫn hoạt động.');

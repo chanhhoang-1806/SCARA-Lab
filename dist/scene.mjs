@@ -10,6 +10,7 @@ const VIEWS = {
   top: { focus: [0.19, 0.02, -0.038], azimuth: 0.05, polar: 0.055, distance: 1.20 },
   workspace: { focus: [0.035, 0.10, 0], azimuth: 0, polar: 0.045, distance: 1.58 },
   camera: { focus: [0.43, 0.16, -0.17], azimuth: 0.70, polar: 0.90, distance: 0.77 },
+  buffer: { focus: [0.39, 0.11, -0.158], azimuth: 0, polar: 0.28, distance: 0.62 },
 };
 
 const metal = (color, metallic = 0.38, roughness = 0.42) =>
@@ -317,21 +318,30 @@ function makeBufferMarker(scene) {
   const center = (scanX + bufferX) / 2;
   const width = 0.096;
   const color = 0xffc568;
-  const fill = new THREE.MeshBasicMaterial({ color, opacity: 0.33, transparent: true, depthWrite: false, toneMapped: false });
+  const fill = new THREE.MeshBasicMaterial({ color, opacity: 0.43, transparent: true, depthWrite: false, toneMapped: false });
   const edge = new THREE.MeshBasicMaterial({ color, toneMapped: false });
   const surface = mesh(marker, new THREE.PlaneGeometry(length, width), fill, center, 0, 0, false);
   surface.rotation.x = -Math.PI / 2;
   for (const z of [-width / 2, width / 2]) {
     block(marker, edge, length, 0.0008, 0.0025, center, 0.0005, z, false);
   }
-  block(marker, edge, 0.006, 0.0008, width, bufferX, 0.0005, 0, false);
-  lineSegments(marker, [[center, 0.001, width / 2], [center, 0.05, 0.085]], color);
-  const map = labelTexture('VÙNG ĐỆM', { size: 91, color: '#23190c', background: '#ffc568' });
-  const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map, toneMapped: false }));
-  badge.position.set(center, 0.057, 0.085);
-  badge.scale.set(0.144, 0.024, 1);
-  marker.add(badge);
-  return marker;
+  block(marker, edge, 0.008, 0.0008, width, bufferX, 0.0005, 0, false);
+
+  function addSign(text, x, side) {
+    const sign = group(marker, x);
+    lineSegments(sign, [[0, 0.001, side * width / 2], [0, 0.05, side * 0.085]], color);
+    const map = labelTexture(text, { size: 91, color: '#23190c', background: '#ffc568' });
+    const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map, toneMapped: false }));
+    badge.position.set(0, 0.057, side * 0.085);
+    badge.scale.set(0.144, 0.024, 1);
+    sign.add(badge);
+    return sign;
+  }
+
+  addSign('VÙNG ĐỆM', center, 1);
+  const releaseSign = addSign('VẠCH NHẢ', bufferX, -1);
+  releaseSign.visible = false;
+  return { marker, releaseSign };
 }
 
 function makeVision(scene, m) {
@@ -535,7 +545,7 @@ export function createScene(canvas) {
   makePlatform(scene, materials);
   const robot = makeRobot(scene, materials);
   const belt = makeBelt(scene, materials);
-  const bufferMarker = makeBufferMarker(scene);
+  const { marker: bufferMarker, releaseSign } = makeBufferMarker(scene);
   const beam = makeVision(scene, materials);
   const outputs = makeOutput(scene, materials);
   const beacon = makeBeacon(scene, materials);
@@ -568,6 +578,7 @@ export function createScene(canvas) {
     const preset = VIEWS[name];
     if (!preset) return;
     selectedView = name;
+    releaseSign.visible = name === 'buffer';
     view.azimuth = preset.azimuth;
     view.polar = preset.polar;
     view.distance = preset.distance;

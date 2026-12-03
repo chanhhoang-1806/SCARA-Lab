@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#142332">
   <title>SCARA Lab · Dây chuyền gắp trên băng tải</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=buffer-guide">
+  <link rel="stylesheet" href="styles.css?v=buffer-focus">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -45,6 +45,22 @@
         <div><p class="eyebrow">KỸ THUẬT ROBOT · EE3065</p><h1>Dây chuyền SCARA</h1><p class="page-desc">Đón và gắp vật trên băng tải chuyển động với robot SCARA RRPR 4 bậc tự do.</p></div>
         <span class="state-pill" id="system-state" data-state="ready" role="status"><i></i><span>Sẵn sàng</span></span>
       </div>
+      <section class="buffer-guide" id="buffer-guide" aria-labelledby="buffer-title">
+        <div class="buffer-guide-copy">
+          <h2 id="buffer-title">Vùng đệm băng tải</h2>
+          <p>Robot đang bận thì vật đạt xếp hàng ở đây. Khi robot sẵn sàng, vật đầu hàng đi vào vùng gắp.</p>
+        </div>
+        <div class="buffer-flow" role="img" aria-label="Camera nhận dạng tại X bằng 530 mm. Vật đi theo chiều âm X qua đoạn chờ dài 145 mm, đến vạch nhả tại X bằng 385 mm rồi vào vùng gắp.">
+          <span class="buffer-step">Camera <small>530 mm</small></span><span aria-hidden="true">←</span>
+          <span class="buffer-step buffer-hold">Đoạn chờ <small>145 mm</small></span><span aria-hidden="true">←</span>
+          <span class="buffer-step">Vạch nhả <small>385 mm</small></span><span aria-hidden="true">←</span>
+          <span class="buffer-step">Vùng gắp</span>
+        </div>
+        <div class="buffer-actions">
+          <output id="buffer-count">0 vật trong vùng đệm</output>
+          <button type="button" class="button secondary" id="buffer-focus" data-view="buffer" aria-pressed="false" aria-controls="view-stage"><svg aria-hidden="true"><use href="#i-top"/></svg>Xem cận cảnh</button>
+        </div>
+      </section>
       <div class="workcell-grid">
         <section class="card view-card" aria-labelledby="view-title">
           <div class="card-head view-head"><div><h2 id="view-title">Trạm gắp 3D</h2><p>Mô hình động học · hệ trục robot</p></div>
@@ -65,13 +81,6 @@
             <div class="stage-footer"><span><i class="stage-swatch robot"></i> Robot</span><span><i class="stage-swatch object"></i> Vật gắp</span><span><i class="stage-swatch vision"></i> Vùng quét</span><span id="buffer-legend"><i class="stage-swatch buffer"></i> Vùng đệm</span><span id="workspace-legend" hidden><i class="stage-swatch reach"></i> Vùng TCP</span></div>
             <p class="stage-hint">Kéo để xoay · Cuộn để thu phóng</p>
             <p id="scene-error" class="scene-error" hidden></p>
-          </div>
-          <div class="buffer-guide" id="buffer-guide">
-            <div class="buffer-guide-head">
-              <p class="buffer-flow">Camera <span aria-hidden="true">→</span> <strong>Vùng đệm</strong> <span aria-hidden="true">→</span> Vùng gắp</p>
-              <output id="buffer-count">0 vật trong vùng đệm</output>
-            </div>
-            <p>Vùng màu vàng là đoạn băng để sản phẩm đạt xếp hàng trước vạch nhả X = 385 mm. Khi robot sẵn sàng, từng vật đi tiếp vào vùng gắp.</p>
           </div>
           <div class="readouts">
             <div><span>Băng tải · −X</span><strong id="readout-speed">0,090 <small>m/s</small></strong></div>
@@ -291,6 +300,6 @@
     </section>
     <footer class="footer"><span>SCARA LAB <span>·</span> Đồ án EE3065</span><span>Đơn vị hiển thị mm, độ và giây · Mô phỏng học tập</span></footer>
   </main>
-  <script type="module" src="app.mjs?v=buffer-guide"></script>
+  <script type="module" src="app.mjs?v=buffer-focus"></script>
 </body>
 </html>
