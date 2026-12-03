@@ -145,7 +145,7 @@ Băng tải mặc định chạy **0,09 m/s** theo −X. Có thể chỉnh tốc
 
 **Thêm sản phẩm trực tiếp.** Bấm **Thêm sản phẩm** để đưa vật vào đầu băng và khởi động trạm nếu đang sẵn sàng. Mỗi lần bấm thêm một vật theo mặc định. Có thể nhập số lớn hơn hoặc bấm thêm khi đang chạy. Đầu cấp giữ khoảng cách tâm tối thiểu **60 mm** giữa hai vật liên tiếp, nên yêu cầu đến dồn dập sẽ được cấp ngay khi có khoảng trống. Các vật trên băng tiếp tục chạy trong lúc robot gắp và thả vật khác.
 
-Robot ưu tiên vật đã nhận dạng đến trước còn trong cửa sổ gắp. Vật quá cửa sổ hoặc thiếu quỹ đạo hợp lệ chuyển **màu xám**, tăng bộ đếm **Bỏ lỡ lượt gắp** rồi trôi tới đầu ra. Vật bị camera đánh dấu lỗi có màu đỏ và bộ đếm riêng. Băng dừng khi đã xử lý các vật được thêm và đầu ra đã thông. **Đặt lại mô phỏng** đưa trạm về chế độ cấp liên tục.
+Ở chế độ **Cấp tự do**, robot ưu tiên vật đã nhận dạng đến trước còn trong cửa sổ gắp. Vật quá cửa sổ hoặc thiếu quỹ đạo hợp lệ chuyển **màu xám**, tăng bộ đếm **Bỏ lỡ lượt gắp** rồi trôi tới đầu ra. Vật bị camera đánh dấu lỗi có màu đỏ và bộ đếm riêng. Băng dừng khi đã xử lý các vật được thêm và đầu ra đã thông. **Đặt lại mô phỏng** xóa lô đang chạy và cho phép đổi chế độ cấp.
 
 Trước mỗi lượt gắp, hệ thống cộng số vật còn có thể gắp trên băng và số vật chờ khoảng trống ở đầu cấp. Với **3–5 vật**, tốc độ tăng **10 điểm phần trăm**. Từ **6 vật** trở lên, tốc độ tăng **25 điểm phần trăm**, tối đa **125%**. Khi còn **1–2 vật**, robot dùng tốc độ cơ sở. Nếu quỹ đạo tăng tốc không khả thi, bộ lập quỹ đạo thử lại ở tốc độ cơ sở.
 
