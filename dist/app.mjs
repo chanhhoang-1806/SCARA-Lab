@@ -1,4 +1,4 @@
-import { createSimulation, FAST_CYCLE_TIME, geometry } from './simulation.mjs?v=single-buffer';
+import { createSimulation, FAST_CYCLE_TIME, geometry } from './simulation.mjs?v=overfeed-test';
 import { createTelemetry } from './telemetry.mjs';
 import { workspaceBounds } from './workspace.mjs';
 import { createPlanningPanel } from './planning-panel.mjs';
@@ -20,6 +20,9 @@ const feedMode = $('feed-mode');
 const bufferFocus = $('buffer-focus');
 const bufferDemo = $('buffer-demo');
 const rejectDemo = $('reject-demo');
+const overfeedForm = $('overfeed-form');
+const overfeedCount = $('overfeed-count');
+const overfeedStart = $('overfeed-start');
 const bufferPrev = $('buffer-prev');
 const bufferNext = $('buffer-next');
 const bufferPageSize = 24;
@@ -65,11 +68,13 @@ const jointLegend = $('trace-legend').innerHTML;
 const demo = new URLSearchParams(location.search).get('demo');
 const showCongestionDemo = demo === 'un-tac';
 const showRejectDemo = demo === 'day-loi';
+const showOverfeedDemo = demo === 'nhieu-vat';
 let lastEvent = null;
 let scene = null;
 let selectedView = showRejectDemo ? 'reject' : location.hash === '#buffer' || showCongestionDemo ? 'buffer' : 'overview';
 let pauseAtCongestion = false;
 let rejectDemoCount = null;
+let switchAfterOverfeedFill = false;
 let bufferPage = 0;
 let lastBufferView = '';
 let workspaceVisible = false;
@@ -147,6 +152,50 @@ function renderEvents() {
   log.scrollTop = 0;
 }
 
+function overfeedBlock() {
+  if (state.fault) return 'Khôi phục liên động trước khi chạy thử.';
+  if (state.running || (state.liveFeed && !state.batchComplete)) return 'Chờ lô hiện tại hoàn tất để chạy thử lô mới.';
+  if (state.batchComplete && (state.feedMode !== 'buffered' || !state.visionEnabled)) {
+    return 'Đặt lại mô phỏng để chạy lô mới với vùng đệm và nhận dạng.';
+  }
+  return '';
+}
+
+function renderOverfeed() {
+  const { overfeedPhase: phase, overfeedReport: report } = state;
+  const active = phase === 'filling' || phase === 'sorting';
+  const blocked = overfeedBlock();
+  overfeedStart.disabled = Boolean(blocked);
+  overfeedCount.disabled = active;
+  const note = $('overfeed-note');
+  note.hidden = active || !blocked;
+  write(note, blocked);
+  $('overfeed-result').hidden = !report;
+  if (!report) return;
+
+  const { requested, cyan, orange, ejected, missed, remaining, peakBuffer } = report;
+  const processed = requested - remaining;
+  const counts = `${format(processed)}/${format(requested)} vật`;
+  const status = $('overfeed-status');
+  const allSorted = phase === 'complete' && missed === 0 && remaining === 0;
+  status.dataset.state = allSorted ? 'success' : phase === 'complete' || state.fault ? 'caution' : 'running';
+  let message;
+  if (phase === 'complete') {
+    message = allSorted ? `Đã phân loại đủ ${counts} · Không bỏ sót.`
+      : `Đã kết thúc lô · ${format(cyan + orange + ejected)} vật vào khay.`;
+  } else if (state.fault) message = `${state.fault.message} Đã xử lý ${counts}.`;
+  else if (!state.running) message = `Đã tạm dừng · Đã xử lý ${counts}.`;
+  else if (phase === 'filling') message = `Đang dồn lô ${format(requested)} vật trước chốt.`;
+  else message = `Đã xử lý ${counts} · Chốt cấp từng vật khi robot rảnh.`;
+  write(status, message);
+  write($('overfeed-cyan'), format(cyan));
+  write($('overfeed-orange'), format(orange));
+  write($('overfeed-ejected'), format(ejected));
+  write($('overfeed-missed'), format(missed));
+  write($('overfeed-remaining'), format(remaining));
+  write($('overfeed-peak'), `${format(peakBuffer)}/${format(geometry.buffer.capacity)}`);
+}
+
 function renderUI() {
   const alarm = Boolean(state.fault);
   const bypassing = state.phase === 'bypass';
@@ -190,7 +239,7 @@ function renderUI() {
   feedStatus.dataset.active = String(state.bufferFeedPhase === 'pushing');
   write(feedStatus, bufferFeedNames[state.bufferFeedPhase] ?? bufferFeedNames.idle);
   write($('buffer-release-count'), 'Đã cấp qua chốt ' + format(state.bufferReleased) + ' vật');
-  bufferDemo.disabled = alarm || pauseAtCongestion;
+  bufferDemo.disabled = alarm || pauseAtCongestion || state.overfeedPhase === 'filling' || state.overfeedPhase === 'sorting';
   rejectDemo.disabled = alarm || rejectDemoCount !== null || !(ready || batchComplete);
   write($('buffer-condition'), congested ? 'VÙNG ĐỆM ĐẦY · ' + format(geometry.buffer.capacity) + ' vật dồn sát chốt.'
     : pauseAtCongestion ? 'Đang cấp ' + format(congestionDemoSize) + ' vật để tạo cảnh ùn tắc.'
@@ -250,6 +299,7 @@ function renderUI() {
   write($('reject-pusher-status'), state.rejectPusher > 0 ? 'Đang chạy chu kỳ đẩy' : 'Sẵn sàng');
   write($('camera-target'), state.camera?.accepted && !state.vacuumOn && state.object.status === 'tracked'
     ? format(state.target[0] * 1000, 1) + ' mm' : '—');
+  renderOverfeed();
   renderEvents();
 
   jogButtons.forEach((button) => { button.disabled = !inspect; });
@@ -316,6 +366,39 @@ function startCongestionDemo() {
 }
 bufferDemo.addEventListener('click', startCongestionDemo);
 
+function startOverfeedDemo() {
+  const blocked = overfeedBlock();
+  if (blocked) {
+    notice = blocked;
+    refresh();
+    return;
+  }
+  if (!overfeedForm.reportValidity()) {
+    $('overfeed-test').scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  if (!state.liveFeed && (state.feedMode !== 'buffered' || !state.visionEnabled)) {
+    sim.configure({ feedMode: 'buffered', visionEnabled: true });
+  }
+  if (!sim.startOverfeedTest(overfeedCount.valueAsNumber)) {
+    notice = 'Không thể bắt đầu lô thử. Kiểm tra số vật và trạng thái băng tải.';
+    refresh();
+    return;
+  }
+  pauseAtCongestion = false;
+  rejectDemoCount = null;
+  switchAfterOverfeedFill = true;
+  notice = '';
+  chooseView('buffer');
+  refresh();
+  $('overfeed-test').scrollIntoView({ block: 'start' });
+}
+
+overfeedForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  startOverfeedDemo();
+});
+
 function startRejectDemo() {
   if (state.running || state.fault || rejectDemoCount !== null || (state.liveFeed && !state.batchComplete)) return;
   if (!state.liveFeed) sim.configure({ feedMode: 'buffered', visionEnabled: true, visionShape: 'mixed' });
@@ -335,6 +418,7 @@ $('reset').addEventListener('click', () => {
   bufferPage = 0;
   pauseAtCongestion = false;
   rejectDemoCount = null;
+  switchAfterOverfeedFill = false;
   notice = '';
   lastFrame = null;
   telemetry.clear();
@@ -363,7 +447,12 @@ mode.addEventListener('change', () => reconfigure({ mode: mode.value }));
 payload.addEventListener('change', () => reconfigure({ payload: Number(payload.value) }));
 
 $('inject').addEventListener('click', () => {
-  sim.inject($('fault-menu').value);
+  const selectedFault = $('fault-menu').value;
+  if (selectedFault === 'overfeed') {
+    startOverfeedDemo();
+    return;
+  }
+  sim.inject(selectedFault);
   refresh();
 });
 $('estop').addEventListener('click', () => {
@@ -486,6 +575,10 @@ function animate(now) {
   lastFrame = now;
   if (state.running && dt > 0) {
     sim.tick(dt);
+    if (switchAfterOverfeedFill && state.overfeedPhase === 'sorting') {
+      switchAfterOverfeedFill = false;
+      if (selectedView === 'buffer') chooseView('overview');
+    }
     if (pauseAtCongestion && state.bufferCongested && state.bufferSensor) {
       sim.pause();
       pauseAtCongestion = false;
@@ -533,4 +626,5 @@ if (location.hash === '#planning') requestAnimationFrame(openPlanner);
 loadView();
 if (showCongestionDemo) startCongestionDemo();
 if (showRejectDemo) startRejectDemo();
+if (showOverfeedDemo) startOverfeedDemo();
 requestAnimationFrame(animate);

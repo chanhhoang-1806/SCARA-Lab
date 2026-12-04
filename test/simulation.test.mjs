@@ -382,6 +382,91 @@ test('a full compact buffer senses waiting pieces and admits only one per push',
   }
 });
 
+test('the overfeed test fills the compact buffer and sorts all 12 items without pausing', () => {
+  const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'buffered' });
+  const { state } = sim;
+  const requested = 12;
+  assert.equal(state.overfeedPhase, null);
+  assert.equal(sim.startOverfeedTest(1), false);
+  assert.equal(sim.startOverfeedTest(requested), true);
+  assert.equal(sim.startOverfeedTest(requested), false);
+  assert.equal(state.overfeedPhase, 'filling');
+  let peakOccupancy = 0;
+  let released = 0;
+  const durationsByItem = new Map();
+  for (let i = 0; i < 5000 && state.running; i += 1) {
+    assert.ok(state.bufferReleased - released <= 1);
+    released = state.bufferReleased;
+    peakOccupancy = Math.max(peakOccupancy, state.bufferOccupancy);
+    if (state.overfeedPhase === 'filling') {
+      assert.equal(state.bufferReleased, 0);
+      assert.equal(state.picked, 0);
+    }
+    if (state.captureTime !== null) {
+      assert.equal(state.overfeedPhase, 'sorting');
+      durationsByItem.set(state.object.id, state.duration);
+    }
+    sim.tick(.01);
+  }
+  assert.equal(state.overfeedPhase, 'complete');
+  assert.equal(state.batchComplete, true);
+  assert.equal(state.fault, null);
+  assert.equal(peakOccupancy, geometry.buffer.capacity);
+  assert.deepEqual([...durationsByItem.values()], Array(requested).fill(FAST_CYCLE_TIME));
+  const { cyan, orange } = state.bins;
+  assert.deepEqual([cyan, orange], [6, 6]);
+  assert.deepEqual(state.overfeedReport, { requested, placed: requested, cyan, orange, ejected: 0,
+    missed: 0, remaining: 0, released: requested, peakBuffer: geometry.buffer.capacity });
+  assert.equal(state.onBeltCount, 0);
+  assert.equal(state.pendingProducts, 0);
+});
+
+test('the overfeed report excludes preceding batches and accounts for a rejected item', () => {
+  const free = createSimulation();
+  assert.equal(free.startOverfeedTest(12), false);
+  const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'buffered' });
+  const { state } = sim;
+  assert.equal(sim.addProducts(1), true);
+  assert.equal(sim.startOverfeedTest(12), false);
+  advance(sim, 6);
+  assert.equal(state.placed, 1);
+  assert.equal(state.batchComplete, true);
+
+  assert.equal(sim.startOverfeedTest(2), true);
+  assert.equal(sim.inject('reject'), true);
+  advance(sim, 12);
+  assert.equal(state.overfeedPhase, 'complete');
+  const report = state.overfeedReport;
+  assert.equal(report.cyan + report.orange, 1);
+  assert.equal(report.placed, 1);
+  assert.equal(report.ejected, 1);
+  assert.equal(report.released, 2);
+  assert.equal(report.peakBuffer, 2);
+  assert.equal(report.missed, 0);
+  assert.equal(report.remaining, 0);
+  assert.equal(state.placed, 2);
+
+  assert.equal(sim.addProducts(1), true);
+  advance(sim, 6);
+  assert.equal(state.placed, 3);
+  assert.deepEqual(state.overfeedReport, report);
+});
+
+test('adding products to an active overfeed test increases the reported batch size', () => {
+  const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'buffered' });
+  const { state } = sim;
+  assert.equal(sim.startOverfeedTest(2), true);
+  for (let i = 0; i < 1000 && state.overfeedPhase === 'filling'; i += 1) sim.tick(.01);
+  assert.equal(state.overfeedPhase, 'sorting');
+  assert.equal(sim.addProducts(2), true);
+  assert.equal(state.overfeedReport.requested, 4);
+  advance(sim, 15);
+  assert.equal(state.overfeedPhase, 'complete');
+  assert.equal(state.overfeedReport.placed, 4);
+  assert.equal(state.overfeedReport.missed, 0);
+  assert.equal(state.overfeedReport.remaining, 0);
+});
+
 test('a blocked buffer retains its products until the obstacle layout is corrected', () => {
   const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'buffered' });
   const { state } = sim;

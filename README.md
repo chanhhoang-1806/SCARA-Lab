@@ -32,6 +32,7 @@ Có thể chạy từ terminal bằng `python serve.py`. Để yêu cầu một 
 |---|---|---|
 | Gắp khi băng tải đang chạy | Chọn **Vận hành → Chạy tự động** | Vật tiếp tục dịch chuyển trong pha **Đồng tốc**. Đầu gắp đi cùng vật trước khi nâng. |
 | Thử băng tải quá tải | Chọn **Cấp tự do · 1 giây** rồi nhập nhiều vật và bấm **Thêm sản phẩm** | Quan sát vật được đặt vào khay, hoặc đi qua vùng gắp và tăng bộ đếm bỏ lỡ. |
+| Phân loại nhiều vật cùng lúc | Trong **Phân loại theo lô**, nhập số lượng và bấm **Thử nhiều vật**. Cũng có thể chọn **Nhiều vật cùng lúc** tại mục **Sự cố mô phỏng** rồi bấm **Thử lỗi**. | Vật dồn trước chốt rồi được cấp từng chiếc. Báo cáo đối chiếu số vào khay A, khay B, khay lỗi, còn chờ và bỏ lỡ. |
 | Lấp đầy vùng đệm | Chọn **Có vùng đệm · 1 giây** và bấm **Thử ùn tắc** để cấp 18 vật | Mô phỏng tạm dừng khi 6 vật dồn trước chốt. Bấm **Chạy tiếp** và theo dõi **Cảm biến có vật**, **Đang cấp 1 vật** và số vật đã qua chốt. |
 | Phân loại hai sản phẩm | Chọn **Hỗn hợp hai loại** tại mục **Vật gắp** | Chữ L xanh vào A, chữ nhật cam vào B. Hai bộ đếm tăng riêng. |
 | Căn hướng bằng q4 | Chọn **Chữ L xanh · Khay A** hoặc **Chữ nhật cam · Khay B** | Xem góc vật trên ảnh, hướng đầu gắp và sai số góc khi thả. **Đổi lô vật** để thử góc khác. |
@@ -163,6 +164,10 @@ Trước mỗi lượt gắp, hệ thống cộng số vật còn có thể gắ
 
 **Thử ùn tắc** thêm 18 vật và mở góc cận cảnh. Vùng đệm chuyển đỏ khi 6 vật đã dồn trước chốt và mô phỏng tạm dừng. Bấm **Chạy tiếp** để xem tay đẩy đưa vật đầu hàng qua chốt. Có thể mở trực tiếp cảnh này bằng cách thêm `?demo=un-tac#buffer` vào địa chỉ mô phỏng.
 
+**Thử nhiều vật** chạy một lô riêng từ **2 vật**, mặc định **12 vật**, từ lúc trạm sẵn sàng hoặc sau khi lô có vùng đệm và nhận dạng trước đó đã hoàn tất. Lô gồm cả chữ L xanh và chữ nhật cam. Hệ thống đợi đủ số vật của lô ở vùng đệm, tối đa **6 vật cùng lúc**, rồi tự cấp từng chiếc. Vật ngoài sức chứa chờ ở đầu cấp. Cảm biến tại chốt báo có vật, bộ điều khiển chỉ cho tay đẩy đưa qua **một chiếc** khi robot sẵn sàng. Những vật còn lại giữ tại vùng đệm. Bấm **Thêm sản phẩm** trong lúc thử để tăng số vật của chính lô đó. Có thể mở trực tiếp phép thử bằng `?demo=nhieu-vat#buffer`.
+
+Khi kết thúc thử nhiều vật, đối chiếu số yêu cầu với tổng số vào **khay A**, **khay B**, **khay lỗi**, số **bỏ lỡ** và số **còn chờ**. Với lô 12 sản phẩm đạt, mục tiêu là **A + B = 12**, bỏ lỡ **0** và còn chờ **0**. Nếu chủ động đánh dấu vật lỗi, vật đó sẽ được tính khi tay đẩy đưa vào khay lỗi.
+
 **Chu kỳ robot 1,00 s.** Đồng hồ tính từ lúc robot bắt đầu tiếp cận tới khi về tư thế chờ. Thời gian cấp qua chốt, chờ vật vào tầm gắp và loại vật lỗi nằm ngoài chu kỳ robot. Bước tiếp cận kết thúc ở vận tốc băng. Khi chuyển tới khay, đầu gắp nâng và hạ liên tục trong cùng một chặng. Bộ lập quỹ đạo kiểm tra giới hạn khớp, vận tốc, gia tốc, mô-men, lực và khoảng hở với trụ. Cấu hình 1 giây dùng giới hạn truyền động của mô hình web. Với máy thực, cần đối chiếu mô-men động cơ, tải, khả năng giữ của giác hút và thời gian đóng mở của cơ cấu cấp.
 
 ## 5. Lập quỹ đạo và chọn nhánh khuỷu
@@ -198,6 +203,7 @@ Với cấu hình đã thử, CTC cho RMS thấp hơn ở ca danh định. Khi x
 ## 7. Kiểm chứng bản web
 
 - Chạy `node --test` trong thư mục dự án để kiểm tra FK/IK, đồng tốc, giới hạn chuyển động, xử lý ảnh, tay đẩy loại, cấp từng vật và chu kỳ robot.
+- Phép thử **Thử nhiều vật** kiểm tra lô 12 vật tự chạy đến khi hoàn tất. Vùng đệm có lúc chứa đủ 6 vật, robot thực hiện các lượt 1,00 s, khay A và khay B nhận 6 vật mỗi khay, bỏ lỡ bằng 0. Khi thử lô 2 vật và đánh dấu một vật lỗi, báo cáo ghi 1 vật vào khay đạt, 1 vật vào khay lỗi và 0 vật bỏ lỡ.
 - Với cấu hình mặc định **CTC, tải 1,5 kg, tay 100%, băng 0,09 m/s**, bài thử ùn tắc giữ đủ 6 vật tại một chốt và còn 12 vật chờ cấp. Sau khi chạy tiếp, trạm cấp lần lượt đủ 18 vật, robot gắp cả 18 với bộ đếm bỏ lỡ bằng 0. Mỗi lượt gắp đo được **1,00 s**.
 - Khi trình diễn, có thể chọn riêng từng loại vật để kiểm tra bộ đếm khay tương ứng. Bấm **Thử tay đẩy** để quan sát việc loại vật lỗi sang khay riêng.
 

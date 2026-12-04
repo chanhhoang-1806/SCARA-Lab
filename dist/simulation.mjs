@@ -27,6 +27,7 @@ const BUFFER_PART_GAP = 0.003;
 const BUFFER_SENSOR_RANGE = 0.004;
 const BUFFER_GATE_TIME = 0.032;
 const BUFFER_PUSH_TIME = 0.108;
+const OVERFEED_HOLD_TIME = 0.65;
 const GUIDED_YAW_LIMIT = 35;
 export const FAST_CYCLE_TIME = 1;
 export const FAST_TRACK_TIME = 0.10;
@@ -556,6 +557,8 @@ export function createSimulation(initial = {}) {
     picked: 0, placed: 0, rejected: 0, encoder: 0, beltTravel: 0, events: [],
     rejectPusher: 0, rejectEjected: 0, rejectTrayItem: null,
     bufferPusher: 0, bufferPusherY: objectStart[1], bufferReleased: 0,
+    overfeedPhase: null,
+    get overfeedReport() { return overfeed?.result ?? (overfeed ? summarizeOverfeed() : null); },
     get bufferPusherX() { return bufferMotion ? bufferMotion.startX + bufferMotion.item.bufferTail + 0.005 : undefined; },
     fault: null, jogging: false,
     visionEnabled: initial.visionEnabled === true, visionSeed: (initial.visionSeed ?? 137) >>> 0,
@@ -593,6 +596,7 @@ export function createSimulation(initial = {}) {
   let rejectReservation = null;
   let bufferMotion = null;
   let fillBufferFirst = false;
+  let overfeed = null;
   let automaticFeed = false;
   let captured = false;
   let released = false;
@@ -602,9 +606,9 @@ export function createSimulation(initial = {}) {
   let integral = [...ZERO];
   let graspOffset = null;
 
-  function makeWorkpiece(id, settings = state, yawLimit) {
+  function makeWorkpiece(id, settings = state, yawLimit, visionShape = settings.visionShape) {
     return settings.visionEnabled
-      ? { ...generateWorkpiece(settings.visionSeed, id, settings.visionShape, yawLimit), status: 'incoming', visible: true }
+      ? { ...generateWorkpiece(settings.visionSeed, id, visionShape, yawLimit), status: 'incoming', visible: true }
       : { ...poseObject(objectStart), shape: sortingTrays.cyan.shape, color: 'cyan', id };
   }
 
@@ -654,8 +658,9 @@ export function createSimulation(initial = {}) {
 
   function chooseInitialBufferBranch() {
     if (state.feedMode !== 'buffered' || !state.obstacles.length || state.jogging) return;
+    const shapeFilter = state.overfeedPhase === 'filling' ? 'mixed' : state.visionShape;
     const destinations = state.visionEnabled
-      ? Object.values(sortingTrays).filter(({ shape }) => state.visionShape === 'mixed' || shape === state.visionShape)
+      ? Object.values(sortingTrays).filter(({ shape }) => shapeFilter === 'mixed' || shape === shapeFilter)
         .map(({ pose }) => pose)
       : [place];
     const armSpeed = state.pendingArmSpeed ?? state.baseArmSpeed;
@@ -683,6 +688,11 @@ export function createSimulation(initial = {}) {
     if (!Number.isSafeInteger(count) || count <= 0) return false;
     const pending = state.pendingProducts + count;
     if (!Number.isSafeInteger(pending)) return false;
+    if (state.overfeedPhase === 'filling' || state.overfeedPhase === 'sorting') {
+      const requested = overfeed.requested + count;
+      if (!Number.isSafeInteger(requested)) return false;
+      overfeed.requested = requested;
+    }
     automaticFeed = false;
     if (!state.liveFeed) {
       state.liveFeed = true;
@@ -711,10 +721,59 @@ export function createSimulation(initial = {}) {
   }
 
   function fillBufferForDemo(count) {
-    if (state.feedMode !== 'buffered' || state.fault || count < BUFFER_CAPACITY || !addProducts(count)) return false;
+    if (state.feedMode !== 'buffered' || state.fault || state.overfeedPhase === 'filling'
+        || state.overfeedPhase === 'sorting' || count < BUFFER_CAPACITY || !addProducts(count)) return false;
     fillBufferFirst = true;
     if (!state.running) start();
     return true;
+  }
+
+  function overfeedCounters() {
+    return { placed: state.placed, cyan: state.bins.cyan, orange: state.bins.orange,
+      ejected: state.rejectEjected, missed: state.missed, released: state.bufferReleased };
+  }
+
+  function summarizeOverfeed() {
+    const { requested, baseline, peakBuffer } = overfeed;
+    const current = overfeedCounters();
+    const counts = Object.fromEntries(Object.keys(baseline).map(key => [key, current[key] - baseline[key]]));
+    const remaining = requested - counts.placed - counts.ejected - counts.missed;
+    return { requested, ...counts, remaining, peakBuffer };
+  }
+
+  function startOverfeedTest(count = 12) {
+    if (!Number.isSafeInteger(count) || count < 2 || state.feedMode !== 'buffered' || !state.visionEnabled
+        || state.fault || state.running || (started && !state.batchComplete)) return false;
+    overfeed = { requested: 0, baseline: overfeedCounters(), peakBuffer: 0, packedSince: null,
+      firstPartId: state.liveFeed ? nextPartId : state.workpiece.id, result: null };
+    state.overfeedPhase = 'filling';
+    log('overfeed', 'Bắt đầu phép thử phân loại ' + count + ' sản phẩm đến dồn dập.');
+    return addProducts(count);
+  }
+
+  function advanceOverfeedTest() {
+    if (state.overfeedPhase !== 'filling') return;
+    const target = Math.min(overfeed.requested, BUFFER_CAPACITY);
+    overfeed.peakBuffer = Math.max(overfeed.peakBuffer, state.bufferOccupancy);
+    if (state.bufferOccupancy < target || !state.bufferSensor
+        || state.beltItems.some(item => inBufferedZone(item) && !item.bufferWaiting)) {
+      overfeed.packedSince = null;
+      return;
+    }
+    overfeed.packedSince ??= state.elapsed;
+    if (state.elapsed - overfeed.packedSince < OVERFEED_HOLD_TIME - EPS) return;
+    state.overfeedPhase = 'sorting';
+    log('overfeedReady', 'Đã dồn đủ ' + target + ' vật. Bắt đầu cấp từng vật theo tín hiệu cảm biến.');
+  }
+
+  function finishOverfeedTest() {
+    if (state.overfeedPhase !== 'sorting') return;
+    overfeed.result = Object.freeze(summarizeOverfeed());
+    state.overfeedPhase = 'complete';
+    const { requested, placed, ejected, missed, remaining } = overfeed.result;
+    log('overfeedComplete', 'Kết thúc phép thử với ' + placed + '/' + requested + ' vật vào khay phân loại, '
+      + ejected + ' vật vào khay loại, ' + missed + ' vật bỏ lỡ và ' + remaining + ' vật chưa xác nhận.',
+    missed === 0 && remaining === 0 ? 'success' : 'warn');
   }
 
   function isOnBelt(item) {
@@ -740,7 +799,11 @@ export function createSimulation(initial = {}) {
     const buffered = state.feedMode === 'buffered';
     const lane = buffered ? (nextPartId - 1) % BUFFER_LANES.length : undefined;
     const x = objectStart[0];
-    const item = makeWorkpiece(nextPartId, state, buffered ? GUIDED_YAW_LIMIT : undefined);
+    const testFeeding = state.overfeedPhase === 'filling' || state.overfeedPhase === 'sorting';
+    const shape = testFeeding
+      ? ((nextPartId - overfeed.firstPartId) % 2 === 0 ? sortingTrays.cyan.shape : sortingTrays.orange.shape)
+      : state.visionShape;
+    const item = makeWorkpiece(nextPartId, state, buffered ? GUIDED_YAW_LIMIT : undefined, shape);
     item.x = x;
     if (buffered) {
       const row = state.beltItems.filter(part => queuedForBuffer(part) && part.bufferLane === lane);
@@ -915,7 +978,7 @@ export function createSimulation(initial = {}) {
   }
 
   function scheduleBufferedProduct() {
-    if (bufferMotion || fillBufferFirst) return;
+    if (bufferMotion || fillBufferFirst || state.overfeedPhase === 'filling') return;
     const held = state.beltItems.find(item => item.retryHeld);
     const item = held ?? sensedBufferItem();
     if (!item || (!held && !item.bufferWaiting)) return;
@@ -1047,6 +1110,7 @@ export function createSimulation(initial = {}) {
     rejectReservation = null;
     bufferMotion = null;
     fillBufferFirst = false;
+    overfeed = null;
     automaticFeed = false;
     started = false;
     hasPickCycle = false;
@@ -1054,6 +1118,7 @@ export function createSimulation(initial = {}) {
       encoder: 0, beltTravel: 0, armSpeed, baseArmSpeed: armSpeed, pendingArmSpeed: null, fault: null, events: [],
       rejectPusher: 0, rejectEjected: 0, rejectTrayItem: null,
       bufferPusher: 0, bufferPusherY: objectStart[1], bufferReleased: 0,
+      overfeedPhase: null,
       liveFeed: false, pendingProducts: 0, batchComplete: false, beltItems: [], missed: 0,
       lastCycleDuration: null,
       bins: { cyan: 0, orange: 0 }, placedItems: [] });
@@ -1290,8 +1355,10 @@ export function createSimulation(initial = {}) {
             state.armSpeed = state.baseArmSpeed;
             pendingTime = 0;
             log('batchComplete', 'Băng tải đã hết sản phẩm.', 'success');
+            finishOverfeedTest();
             break;
           }
+          advanceOverfeedTest();
           scheduleProduct();
           if (!state.running) break;
         }
@@ -1514,5 +1581,6 @@ export function createSimulation(initial = {}) {
   }
 
   reset();
-  return { state, tick, start, startAutoFeed, fillBufferForDemo, pause, reset, configure, addProducts, inject, clearFault, jog };
+  return { state, tick, start, startAutoFeed, fillBufferForDemo, startOverfeedTest,
+    pause, reset, configure, addProducts, inject, clearFault, jog };
 }

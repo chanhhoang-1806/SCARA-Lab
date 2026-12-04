@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#142332">
   <title>SCARA Lab · Dây chuyền gắp trên băng tải</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=single-buffer">
+  <link rel="stylesheet" href="styles.css?v=overfeed-test">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -95,6 +95,28 @@
               <button class="icon-btn quiet" type="button" id="fullscreen" aria-label="Phóng to trạm 3D" title="Phóng to trạm 3D"><svg><use href="#i-max"/></svg></button>
             </div>
           </div>
+          <section class="overfeed-test" id="overfeed-test" aria-labelledby="overfeed-title">
+            <div class="overfeed-head">
+              <h3 id="overfeed-title">Phân loại theo lô</h3>
+              <form class="overfeed-form" id="overfeed-form">
+                <label for="overfeed-count">Số vật</label>
+                <input id="overfeed-count" type="number" min="2" max="9007199254740991" step="1" value="12" required>
+                <button type="submit" class="button secondary" id="overfeed-start"><svg aria-hidden="true"><use href="#i-play"/></svg>Thử nhiều vật</button>
+              </form>
+            </div>
+            <p class="overfeed-note" id="overfeed-note" role="status" hidden></p>
+            <div class="overfeed-result" id="overfeed-result" hidden>
+              <p class="overfeed-status" id="overfeed-status" role="status"></p>
+              <dl class="overfeed-metrics">
+                <div data-tray="cyan"><dt>Khay A</dt><dd id="overfeed-cyan">0</dd></div>
+                <div data-tray="orange"><dt>Khay B</dt><dd id="overfeed-orange">0</dd></div>
+                <div><dt>Khay lỗi</dt><dd id="overfeed-ejected">0</dd></div>
+                <div><dt>Bỏ sót</dt><dd id="overfeed-missed">0</dd></div>
+                <div><dt>Còn lại</dt><dd id="overfeed-remaining">0</dd></div>
+                <div><dt>Đệm đầy nhất</dt><dd id="overfeed-peak">0/6</dd></div>
+              </dl>
+            </div>
+          </section>
           <div class="view-stage" id="view-stage">
             <canvas id="scene-canvas" aria-label="Trạm 3D gồm robot SCARA, băng tải, camera, tay đẩy và các khay nhận"></canvas>
             <div class="stage-marker"><span id="stage-lamp"></span><span id="stage-status">CHỜ BẮT ĐẦU</span></div>
@@ -163,7 +185,7 @@
             <div class="card-body">
               <div class="fault-actions">
                 <label class="sr-only" for="fault-menu">Tình huống cần mô phỏng</label>
-                <div class="select-wrap"><select id="fault-menu"><option value="vacuum">Mất tín hiệu kẹp</option><option value="reject">Sản phẩm lỗi</option></select></div>
+                <div class="select-wrap"><select id="fault-menu"><option value="vacuum">Mất tín hiệu kẹp</option><option value="reject">Sản phẩm lỗi</option><option value="overfeed">Nhiều vật cùng lúc</option></select></div>
                 <button type="button" class="button secondary" id="inject">Thử lỗi</button>
               </div>
               <div class="fault-actions">
@@ -325,6 +347,6 @@
     </section>
     <footer class="footer"><span>SCARA LAB <span>·</span> Đồ án EE3065</span><span>Đơn vị hiển thị mm, độ và giây · Mô phỏng học tập</span></footer>
   </main>
-  <script type="module" src="app.mjs?v=single-buffer"></script>
+  <script type="module" src="app.mjs?v=overfeed-test"></script>
 </body>
 </html>

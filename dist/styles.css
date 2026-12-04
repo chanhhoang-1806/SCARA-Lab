@@ -71,6 +71,74 @@ h1 { font-size: clamp(2.1rem, 3.35vw, 3.25rem); line-height: 1.04; letter-spacin
 .icon-btn { width: 40px; min-width: 40px; justify-content: center; }
 .icon-btn.quiet { height: 34px; min-width: 34px; width: 34px; border: 0; background: transparent; color: #3a5367; border-radius: 7px; }
 .icon-btn.quiet:hover { background: #eaf1f4; }
+.overfeed-test {
+  padding: 10px 17px;
+  border-block: 1px solid var(--border);
+  background: #f2f6f5;
+  container: overfeed / inline-size;
+}
+.overfeed-head, .overfeed-form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.overfeed-head { justify-content: space-between; }
+.overfeed-head h3 { margin: 0; font-size: .91rem; line-height: 1.25; }
+.overfeed-form label { font-size: .8rem; font-weight: 650; }
+.overfeed-form input {
+  width: 4rem;
+  min-height: 34px;
+  padding: 4px 7px;
+  border: 1px solid #b8c8cc;
+  border-radius: 7px;
+  color: var(--navy);
+  background: #fff;
+  font-variant-numeric: tabular-nums;
+}
+.overfeed-form .button.secondary {
+  min-height: 34px;
+  border-color: #9fbdb9;
+  color: #16534b;
+  background: #e2f2ee;
+}
+.overfeed-form .button.secondary:hover:not(:disabled) { background: #d4eae5; }
+.overfeed-result, .overfeed-note { margin-top: 7px; }
+.overfeed-status, .overfeed-note {
+  color: #435c69;
+  font-size: .82rem;
+  line-height: 1.35;
+}
+.overfeed-status { font-weight: 700; }
+.overfeed-status[data-state="success"] { color: #17614c; }
+.overfeed-status[data-state="caution"] { color: #8c3920; }
+.overfeed-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 6px 0 0;
+}
+.overfeed-metrics > div {
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid #d5e0df;
+  border-radius: 5px;
+  background: #fcfdfc;
+}
+.overfeed-metrics dt { color: #435c69; font-size: .73rem; line-height: 1.2; }
+.overfeed-metrics dd {
+  margin: 2px 0 0;
+  font-size: .95rem;
+  font-weight: 740;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.overfeed-metrics [data-tray="cyan"] { border-inline-start: 3px solid #32a7a4; }
+.overfeed-metrics [data-tray="orange"] { border-inline-start: 3px solid #dc853b; }
+@container overfeed (min-width: 29rem) {
+  .overfeed-metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
 .view-stage { position: relative; flex: 1 0 388px; min-height: 385px; overflow: hidden; isolation: isolate; background: radial-gradient(ellipse at 50% 55%,#29475e,#111d2b 73%); }
 .view-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; cursor: grab; touch-action: none; }
 .view-stage canvas:active { cursor: grabbing; }
@@ -332,6 +400,7 @@ td { white-space: nowrap; }
   .readouts > div { padding: 7px 4px; border: 0; }.readouts strong { font-size: 1.06rem; }
   .readouts > div:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
   .view-head, .card-head { padding-left: 12px; padding-right: 12px; }
+  .overfeed-test { padding-inline: 12px; }
   .card-body, .jog-grid { padding-left: 12px; padding-right: 12px; }
   .stage-marker { left: 9px; top: 9px; font-size: .63rem; }
   .stage-action.button { left: 9px; top: 44px; }
