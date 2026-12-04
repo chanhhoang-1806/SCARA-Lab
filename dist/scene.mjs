@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 import { createWorkspaceOverlay } from './workspace-overlay.mjs';
 import { partOutline, sortingTrays } from './vision.mjs';
-import { ENCODER_PITCH, geometry } from './simulation.mjs?v=single-buffer';
+import { ENCODER_PITCH, geometry } from './simulation.mjs?v=burst-release';
 
 const TAU = Math.PI * 2;
 const INITIAL_Q = [-1.139, 1.643, 0.030, 0.504];
@@ -11,6 +11,7 @@ const VIEWS = {
   workspace: { focus: [0.035, 0.10, 0], azimuth: 0, polar: 0.045, distance: 1.58 },
   camera: { focus: [0.43, 0.16, -0.17], azimuth: 0.70, polar: 0.90, distance: 0.77 },
   buffer: { focus: [0.417, 0.128, -0.150], azimuth: -0.55, polar: 0.39, distance: 0.56 },
+  burst: { focus: [0.347, 0.125, -0.150], azimuth: -2.80, polar: 0.51, distance: 0.77 },
   reject: { focus: [0.101, 0.098, -0.170], azimuth: -2.55, polar: 0.68, distance: 0.55 },
 };
 
@@ -290,21 +291,34 @@ function makeBelt(scene, m) {
   round(belt, blueSteel, 0.010, 0.024, maxX - 0.012, 0.074, 0.125).rotation.x = Math.PI / 2;
 
   const pitch = 0.023;
-  const lineCount = Math.floor((length - 0.006) / pitch);
-  const tracks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.001, 0.0004, 0.112),
-    metal(0x557584, 0.09, 0.62), lineCount);
-  tracks.receiveShadow = true;
-  tracks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  tracks.frustumCulled = false;
-  belt.add(tracks);
+  const treadShape = new THREE.BoxGeometry(0.001, 0.0004, 0.112);
+  const treadMaterial = metal(0x557584, 0.09, 0.62);
   const matrix = new THREE.Matrix4();
-  const update = (travel) => {
-    const offset = ((travel % pitch) + pitch) % pitch;
-    for (let index = 0; index < lineCount; index++) {
-      matrix.makeTranslation(minX + 0.006 + index * pitch + offset, 0.1077, 0);
-      tracks.setMatrixAt(index, matrix);
-    }
-    tracks.instanceMatrix.needsUpdate = true;
+  const seam = geometry.bufferStopX;
+  const makeTreads = (start, end) => {
+    const count = Math.ceil((end - start) / pitch);
+    const tracks = new THREE.InstancedMesh(treadShape, treadMaterial, count);
+    tracks.receiveShadow = true;
+    tracks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    tracks.frustumCulled = false;
+    belt.add(tracks);
+    return (travel) => {
+      const offset = ((travel + minX - start) % pitch + pitch) % pitch;
+      for (let index = 0; index < count; index++) {
+        const x = start + 0.004 + index * pitch + offset;
+        if (x < end - 0.004) matrix.makeTranslation(x, 0.1077, 0);
+        else matrix.makeScale(0, 0, 0);
+        tracks.setMatrixAt(index, matrix);
+      }
+      tracks.instanceMatrix.needsUpdate = true;
+    };
+  };
+  const updateInfeed = makeTreads(seam, maxX);
+  const updatePick = makeTreads(minX, seam);
+  block(belt, blueSteel, 0.003, 0.0007, 0.106, seam, 0.1063, 0, false);
+  const update = (infeedTravel, pickTravel = infeedTravel) => {
+    updateInfeed(infeedTravel);
+    updatePick(pickTravel);
   };
   update(0);
   for (let i = 0; i < 5; i++) {
@@ -315,6 +329,21 @@ function makeBelt(scene, m) {
   name.position.set(0.338, 0.084, 0.079);
   belt.add(name);
   return update;
+}
+
+function makePickWindow(scene) {
+  const { bufferStopX: end, pickExitX: start = 0.16, visionMount: { scanY } } = geometry;
+  const overlay = group(scene, 0, 0.1088, -scanY);
+  const edge = new THREE.MeshBasicMaterial({ color: 0x63d3ee, toneMapped: false });
+  for (const side of [-1, 1]) {
+    const z = side * 0.0515;
+    for (let x = start + 0.009; x < end - 0.006; x += 0.016) {
+      block(overlay, edge, 0.008, 0.0005, 0.002, x, 0, z, false);
+    }
+    block(overlay, edge, 0.002, 0.0005, 0.012, start, 0, side * 0.046, false);
+  }
+  overlay.visible = false;
+  return overlay;
 }
 
 function makeRejectStation(scene, m) {
@@ -654,6 +683,7 @@ export function createScene(canvas) {
   makePlatform(scene, materials);
   const robot = makeRobot(scene, materials);
   const updateBelt = makeBelt(scene, materials);
+  const pickWindow = makePickWindow(scene);
   const updateRejectStation = makeRejectStation(scene, materials);
   const updateBufferMarker = makeBufferMarker(scene);
   const updateBufferStation = makeBufferStation(scene, materials);
@@ -720,6 +750,8 @@ export function createScene(canvas) {
     updateObstaclePosts(state.obstacles);
     updateRejectStation(state.rejectPusher);
     const buffered = state.feedMode === 'buffered';
+    const burstRunning = Boolean(state.overfeedPhase) && state.overfeedPhase !== 'complete';
+    pickWindow.visible = burstRunning;
     updateBufferMarker(buffered, state.bufferCongested);
     updateBufferStation(buffered, state);
     const q = state.q || INITIAL_Q;
@@ -773,7 +805,7 @@ export function createScene(canvas) {
     }
     visionBeam.opacity = state.fault ? 0.03 : state.running ? 0.11 : 0.05;
     const travel = Number.isFinite(state.beltTravel) ? state.beltTravel : geometry.beltDirection * (state.encoder || 0) * ENCODER_PITCH;
-    updateBelt(travel);
+    updateBelt(travel, burstRunning ? state.pickBeltTravel : travel);
     render();
   }
 

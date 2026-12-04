@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#142332">
   <title>SCARA Lab · Dây chuyền gắp trên băng tải</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=overfeed-test">
+  <link rel="stylesheet" href="styles.css?v=burst-release">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -50,10 +50,10 @@
           <h2 id="buffer-title">Vùng đệm băng tải</h2>
           <p id="buffer-condition" role="status">Vật dồn trước một chốt. Cảm biến báo có vật, tay đẩy cấp từng chiếc khi robot sẵn sàng.</p>
         </div>
-        <div class="buffer-flow" role="img" aria-label="Camera nhận dạng tại X bằng 530 mm. Vật dồn trong đoạn đệm 145 mm. Cảm biến tại chốt báo có vật để tay đẩy cấp từng chiếc sang vùng gắp.">
+        <div class="buffer-flow" id="buffer-flow" role="img" aria-label="Camera nhận dạng tại X bằng 530 mm. Vật dồn trong đoạn đệm 145 mm. Cảm biến tại chốt báo có vật để tay đẩy cấp từng chiếc sang vùng gắp.">
           <span class="buffer-step">Camera <small>530 mm</small></span><span aria-hidden="true">←</span>
           <span class="buffer-step buffer-hold">Đệm 145 mm <small>Tối đa 6 vật</small></span><span aria-hidden="true">←</span>
-          <span class="buffer-step">Chốt và cảm biến <small>Cấp từng vật</small></span><span aria-hidden="true">←</span>
+          <span class="buffer-step">Chốt và cảm biến <small id="buffer-gate-mode">Cấp từng vật</small></span><span aria-hidden="true">←</span>
           <span class="buffer-step">Vùng gắp</span>
         </div>
         <div class="buffer-actions">
@@ -106,14 +106,17 @@
             </div>
             <p class="overfeed-note" id="overfeed-note" role="status" hidden></p>
             <div class="overfeed-result" id="overfeed-result" hidden>
-              <p class="overfeed-status" id="overfeed-status" role="status"></p>
+              <div class="overfeed-progress">
+                <p class="overfeed-status" id="overfeed-status" role="status"></p>
+                <button type="button" class="view-btn" id="overfeed-view" data-view="burst" aria-pressed="false" aria-controls="view-stage"><svg aria-hidden="true"><use href="#i-top"/></svg>Xem vùng gắp</button>
+              </div>
               <dl class="overfeed-metrics">
                 <div data-tray="cyan"><dt>Khay A</dt><dd id="overfeed-cyan">0</dd></div>
                 <div data-tray="orange"><dt>Khay B</dt><dd id="overfeed-orange">0</dd></div>
                 <div><dt>Khay lỗi</dt><dd id="overfeed-ejected">0</dd></div>
                 <div><dt>Bỏ sót</dt><dd id="overfeed-missed">0</dd></div>
                 <div><dt>Còn lại</dt><dd id="overfeed-remaining">0</dd></div>
-                <div><dt>Đệm đầy nhất</dt><dd id="overfeed-peak">0/6</dd></div>
+                <div class="overfeed-peak"><dt title="Số vật nhiều nhất cùng có trên băng gắp trong lô">Đồng thời vùng gắp</dt><dd id="overfeed-peak">0</dd></div>
               </dl>
             </div>
           </section>
@@ -127,8 +130,8 @@
             <p id="scene-error" class="scene-error" hidden></p>
           </div>
           <div class="readouts">
-            <div><span>Băng tải · −X</span><strong id="readout-speed">0,090 <small>m/s</small></strong></div>
-            <div><span>Xung encoder</span><strong id="readout-encoder">0 <small>xung</small></strong></div>
+            <div><span id="readout-speed-label">Băng tải · −X</span><strong id="readout-speed">0,090 <small>m/s</small></strong></div>
+            <div><span id="readout-encoder-label">Xung encoder</span><strong id="readout-encoder">0 <small>xung</small></strong></div>
             <div><span>Đã đặt vật</span><strong id="readout-placed">0 <small>vật</small></strong></div>
             <div><span>Sai số đồng tốc</span><strong id="readout-error">— <small>mm/s</small></strong></div>
           </div>
@@ -347,6 +350,6 @@
     </section>
     <footer class="footer"><span>SCARA LAB <span>·</span> Đồ án EE3065</span><span>Đơn vị hiển thị mm, độ và giây · Mô phỏng học tập</span></footer>
   </main>
-  <script type="module" src="app.mjs?v=overfeed-test"></script>
+  <script type="module" src="app.mjs?v=burst-release"></script>
 </body>
 </html>

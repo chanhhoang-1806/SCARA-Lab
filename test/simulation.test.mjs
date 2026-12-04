@@ -382,7 +382,7 @@ test('a full compact buffer senses waiting pieces and admits only one per push',
   }
 });
 
-test('the overfeed test fills the compact buffer and sorts all 12 items without pausing', () => {
+test('the overfeed test releases two groups of six and sorts all 12 items without pausing', () => {
   const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'buffered' });
   const { state } = sim;
   const requested = 12;
@@ -392,31 +392,69 @@ test('the overfeed test fills the compact buffer and sorts all 12 items without 
   assert.equal(sim.startOverfeedTest(requested), false);
   assert.equal(state.overfeedPhase, 'filling');
   let peakOccupancy = 0;
-  let released = 0;
+  let peakPick = 0;
+  let sawSharedReleaseMotion = false;
+  let sawSharedPickMotion = false;
+  const groupSizes = [];
   const durationsByItem = new Map();
   for (let i = 0; i < 5000 && state.running; i += 1) {
-    assert.ok(state.bufferReleased - released <= 1);
-    released = state.bufferReleased;
     peakOccupancy = Math.max(peakOccupancy, state.bufferOccupancy);
-    if (state.overfeedPhase === 'filling') {
-      assert.equal(state.bufferReleased, 0);
-      assert.equal(state.picked, 0);
-    }
+    peakPick = Math.max(peakPick, state.overfeedPickCount);
+    const phaseBefore = state.overfeedPhase;
+    const releasedBefore = state.bufferReleased;
+    const elapsedBefore = state.elapsed;
+    const pickSpeedBefore = state.pickBeltSpeed;
+    const pickEncoderBefore = state.pickEncoder;
+    const before = new Map(state.beltItems.map(item => [item.id, item.x]));
     if (state.captureTime !== null) {
       assert.equal(state.overfeedPhase, 'sorting');
       durationsByItem.set(state.object.id, state.duration);
     }
     sim.tick(.01);
+    if (state.bufferReleased > releasedBefore) {
+      groupSizes.push(state.bufferReleased - releasedBefore);
+      assert.equal(phaseBefore, 'releasing');
+      const admitted = state.beltItems.filter(item => item.bufferAdmitted);
+      assert.equal(admitted.length, geometry.buffer.capacity);
+      assert.ok(admitted.every(item => item.x + item.bufferTail < geometry.bufferStopX));
+      assert.equal(state.picked, state.placed);
+    }
+    if (phaseBefore === 'releasing' && state.overfeedPhase === 'releasing') {
+      const movements = state.beltItems.filter(item => before.has(item.id))
+        .map(item => item.x - before.get(item.id)).filter(dx => dx < -1e-8);
+      assert.equal(state.bufferPusher, 0);
+      if (movements.length) {
+        assert.equal(movements.length, geometry.buffer.capacity);
+        for (const dx of movements) close(dx, movements[0]);
+        if (state.beltItems.some(item => item.x - item.bufferNose <= geometry.bufferStopX
+            && item.x + item.bufferTail >= geometry.bufferStopX)) close(state.bufferStopLift, 0);
+        sawSharedReleaseMotion = true;
+      }
+    }
+    if (phaseBefore === 'sorting' && state.overfeedPhase === 'sorting'
+        && state.pickBeltSpeed === pickSpeedBefore && pickSpeedBefore > 0 && pickSpeedBefore < state.beltSpeed) {
+      const downstream = state.beltItems.filter(item => item.bufferAdmitted && before.has(item.id));
+      if (downstream.length < 2) continue;
+      const distance = pickSpeedBefore * (state.elapsed - elapsedBefore);
+      for (const item of downstream) close(before.get(item.id) - item.x, distance, 0.00002);
+      close((state.pickEncoder - pickEncoderBefore) * ENCODER_PITCH, distance, ENCODER_PITCH);
+      sawSharedPickMotion = true;
+    }
   }
   assert.equal(state.overfeedPhase, 'complete');
   assert.equal(state.batchComplete, true);
   assert.equal(state.fault, null);
+  assert.deepEqual(groupSizes, [6, 6]);
+  assert.equal(sawSharedReleaseMotion, true);
+  assert.equal(sawSharedPickMotion, true);
   assert.equal(peakOccupancy, geometry.buffer.capacity);
+  assert.equal(peakPick, geometry.buffer.capacity);
   assert.deepEqual([...durationsByItem.values()], Array(requested).fill(FAST_CYCLE_TIME));
   const { cyan, orange } = state.bins;
   assert.deepEqual([cyan, orange], [6, 6]);
   assert.deepEqual(state.overfeedReport, { requested, placed: requested, cyan, orange, ejected: 0,
-    missed: 0, remaining: 0, released: requested, peakBuffer: geometry.buffer.capacity });
+    missed: 0, remaining: 0, released: requested, peakBuffer: geometry.buffer.capacity,
+    peakPick: geometry.buffer.capacity, lastReleasedGroup: 6, releaseGroups: 2 });
   assert.equal(state.onBeltCount, 0);
   assert.equal(state.pendingProducts, 0);
 });
@@ -442,6 +480,9 @@ test('the overfeed report excludes preceding batches and accounts for a rejected
   assert.equal(report.ejected, 1);
   assert.equal(report.released, 2);
   assert.equal(report.peakBuffer, 2);
+  assert.equal(report.peakPick, 2);
+  assert.equal(report.lastReleasedGroup, 2);
+  assert.equal(report.releaseGroups, 1);
   assert.equal(report.missed, 0);
   assert.equal(report.remaining, 0);
   assert.equal(state.placed, 2);
@@ -456,13 +497,19 @@ test('adding products to an active overfeed test increases the reported batch si
   const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'buffered' });
   const { state } = sim;
   assert.equal(sim.startOverfeedTest(2), true);
-  for (let i = 0; i < 1000 && state.overfeedPhase === 'filling'; i += 1) sim.tick(.01);
+  for (let i = 0; i < 1000 && state.overfeedPhase !== 'sorting'; i += 1) sim.tick(.01);
   assert.equal(state.overfeedPhase, 'sorting');
+  assert.equal(state.bufferReleased, 2);
+  assert.equal(state.overfeedPickCount, 2);
+  assert.equal(state.bufferPusher, 0);
+  assert.equal(state.picked, 0);
   assert.equal(sim.addProducts(2), true);
   assert.equal(state.overfeedReport.requested, 4);
   advance(sim, 15);
   assert.equal(state.overfeedPhase, 'complete');
   assert.equal(state.overfeedReport.placed, 4);
+  assert.equal(state.overfeedReport.lastReleasedGroup, 2);
+  assert.equal(state.overfeedReport.releaseGroups, 2);
   assert.equal(state.overfeedReport.missed, 0);
   assert.equal(state.overfeedReport.remaining, 0);
 });

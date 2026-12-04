@@ -104,6 +104,8 @@ h1 { font-size: clamp(2.1rem, 3.35vw, 3.25rem); line-height: 1.04; letter-spacin
 }
 .overfeed-form .button.secondary:hover:not(:disabled) { background: #d4eae5; }
 .overfeed-result, .overfeed-note { margin-top: 7px; }
+.overfeed-progress { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; }
+.overfeed-progress .view-btn { padding: 3px 6px; font-size: .78rem; }
 .overfeed-status, .overfeed-note {
   color: #435c69;
   font-size: .82rem;
@@ -136,6 +138,7 @@ h1 { font-size: clamp(2.1rem, 3.35vw, 3.25rem); line-height: 1.04; letter-spacin
 }
 .overfeed-metrics [data-tray="cyan"] { border-inline-start: 3px solid #32a7a4; }
 .overfeed-metrics [data-tray="orange"] { border-inline-start: 3px solid #dc853b; }
+.overfeed-metrics .overfeed-peak { border-color: #a9cbd7; background: #e6f4f7; color: #264d63; }
 @container overfeed (min-width: 29rem) {
   .overfeed-metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }

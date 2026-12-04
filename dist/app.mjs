@@ -1,4 +1,4 @@
-import { createSimulation, FAST_CYCLE_TIME, geometry } from './simulation.mjs?v=overfeed-test';
+import { createSimulation, FAST_CYCLE_TIME, geometry } from './simulation.mjs?v=burst-release';
 import { createTelemetry } from './telemetry.mjs';
 import { workspaceBounds } from './workspace.mjs';
 import { createPlanningPanel } from './planning-panel.mjs';
@@ -64,6 +64,13 @@ const bufferFeedNames = {
   idle: 'Tay đẩy chờ vật', waiting: 'Giữ vật · Chờ robot',
   pushing: 'Đang cấp 1 vật', released: '1 vật đã qua chốt',
 };
+const groupFeedNames = {
+  filling: 'Chờ đủ nhóm', releasing: 'Đang nhả cả nhóm', sorting: 'Chốt giữ nhóm sau',
+};
+const bufferFlowDescriptions = {
+  single: 'Camera nhận dạng tại X bằng 530 mm. Vật dồn trong đoạn đệm 145 mm. Cảm biến tại chốt báo có vật để tay đẩy cấp từng chiếc sang vùng gắp.',
+  group: 'Camera nhận dạng. Vật dồn trước chốt. Cả nhóm cùng chạy qua chốt vào vùng gắp.',
+};
 const jointLegend = $('trace-legend').innerHTML;
 const demo = new URLSearchParams(location.search).get('demo');
 const showCongestionDemo = demo === 'un-tac';
@@ -74,7 +81,7 @@ let scene = null;
 let selectedView = showRejectDemo ? 'reject' : location.hash === '#buffer' || showCongestionDemo ? 'buffer' : 'overview';
 let pauseAtCongestion = false;
 let rejectDemoCount = null;
-let switchAfterOverfeedFill = false;
+let showOverviewAt = null;
 let bufferPage = 0;
 let lastBufferView = '';
 let workspaceVisible = false;
@@ -161,9 +168,12 @@ function overfeedBlock() {
   return '';
 }
 
-function renderOverfeed() {
+function isOverfeedActive(phase) {
+  return phase === 'filling' || phase === 'releasing' || phase === 'sorting';
+}
+
+function renderOverfeed(active) {
   const { overfeedPhase: phase, overfeedReport: report } = state;
-  const active = phase === 'filling' || phase === 'sorting';
   const blocked = overfeedBlock();
   overfeedStart.disabled = Boolean(blocked);
   overfeedCount.disabled = active;
@@ -173,9 +183,10 @@ function renderOverfeed() {
   $('overfeed-result').hidden = !report;
   if (!report) return;
 
-  const { requested, cyan, orange, ejected, missed, remaining, peakBuffer } = report;
+  const { requested, cyan, orange, ejected, missed, remaining, peakPick } = report;
   const processed = requested - remaining;
   const counts = `${format(processed)}/${format(requested)} vật`;
+  const onPickBelt = `${format(state.overfeedPickCount)} vật cùng trên băng gắp`;
   const status = $('overfeed-status');
   const allSorted = phase === 'complete' && missed === 0 && remaining === 0;
   status.dataset.state = allSorted ? 'success' : phase === 'complete' || state.fault ? 'caution' : 'running';
@@ -185,15 +196,16 @@ function renderOverfeed() {
       : `Đã kết thúc lô · ${format(cyan + orange + ejected)} vật vào khay.`;
   } else if (state.fault) message = `${state.fault.message} Đã xử lý ${counts}.`;
   else if (!state.running) message = `Đã tạm dừng · Đã xử lý ${counts}.`;
-  else if (phase === 'filling') message = `Đang dồn lô ${format(requested)} vật trước chốt.`;
-  else message = `Đã xử lý ${counts} · Chốt cấp từng vật khi robot rảnh.`;
+  else if (phase === 'filling') message = `Đang gom nhóm trước chốt · Đã xử lý ${counts}.`;
+  else if (phase === 'releasing') message = `Đang nhả cả nhóm qua chốt · ${onPickBelt}.`;
+  else message = `${onPickBelt} · Đã xử lý ${counts}.`;
   write(status, message);
   write($('overfeed-cyan'), format(cyan));
   write($('overfeed-orange'), format(orange));
   write($('overfeed-ejected'), format(ejected));
   write($('overfeed-missed'), format(missed));
   write($('overfeed-remaining'), format(remaining));
-  write($('overfeed-peak'), `${format(peakBuffer)}/${format(geometry.buffer.capacity)}`);
+  write($('overfeed-peak'), format(peakPick));
 }
 
 function renderUI() {
@@ -202,6 +214,7 @@ function renderUI() {
   const ready = !state.running && !state.liveFeed && state.time < 1e-7 && !alarm;
   const canAdjustObstacles = ready || state.fault?.kind === 'buffer';
   const batchComplete = state.batchComplete && state.pendingProducts === 0;
+  const overfeedActive = isOverfeedActive(state.overfeedPhase);
   const inspect = !state.running && !alarm && !state.vacuumOn && (!state.liveFeed || state.phase === 'feeding');
   const status = alarm ? 'Đang liên động' : state.running ? 'Đang chạy'
     : batchComplete ? 'Đã xong lô' : ready || state.batchComplete ? 'Sẵn sàng' : 'Tạm dừng';
@@ -211,8 +224,11 @@ function renderUI() {
     : batchComplete ? 'ĐÃ XONG LÔ' : ready || state.batchComplete ? 'CHỜ BẮT ĐẦU' : 'TẠM DỪNG');
   $('stage-lamp').className = alarm ? 'fault' : state.running ? 'running' : '';
   writeNumber('cycle-clock', format(state.time, 2));
-  writeNumber('readout-speed', format(state.running ? state.beltSpeed : 0, 3));
-  writeNumber('readout-encoder', format(state.encoder));
+  const conveyorSpeed = overfeedActive ? state.pickBeltSpeed : state.beltSpeed;
+  write($('readout-speed-label'), overfeedActive ? 'Băng gắp · −X' : 'Băng tải · −X');
+  write($('readout-encoder-label'), overfeedActive ? 'Encoder băng gắp' : 'Xung encoder');
+  writeNumber('readout-speed', format(state.running ? conveyorSpeed : 0, 3));
+  writeNumber('readout-encoder', format(overfeedActive ? state.pickEncoder : state.encoder));
   writeNumber('readout-placed', format(state.placed));
   writeNumber('readout-error', Number.isFinite(state.velocityError) ? format(1000 * state.velocityError, 3) : '—');
 
@@ -236,14 +252,22 @@ function renderUI() {
   sensorStatus.dataset.active = String(state.bufferSensor);
   write(sensorStatus, state.bufferSensor ? 'Cảm biến có vật' : 'Cảm biến trống');
   const feedStatus = $('buffer-pusher-state');
-  feedStatus.dataset.active = String(state.bufferFeedPhase === 'pushing');
-  write(feedStatus, bufferFeedNames[state.bufferFeedPhase] ?? bufferFeedNames.idle);
+  feedStatus.dataset.active = String(state.bufferFeedPhase === 'pushing' || state.overfeedPhase === 'releasing');
+  write(feedStatus, groupFeedNames[state.overfeedPhase] ?? bufferFeedNames[state.bufferFeedPhase] ?? bufferFeedNames.idle);
+  write($('buffer-gate-mode'), overfeedActive ? 'Nhả theo nhóm' : 'Cấp từng vật');
+  const flowDescription = overfeedActive ? bufferFlowDescriptions.group : bufferFlowDescriptions.single;
+  const bufferFlow = $('buffer-flow');
+  if (bufferFlow.getAttribute('aria-label') !== flowDescription) bufferFlow.setAttribute('aria-label', flowDescription);
   write($('buffer-release-count'), 'Đã cấp qua chốt ' + format(state.bufferReleased) + ' vật');
-  bufferDemo.disabled = alarm || pauseAtCongestion || state.overfeedPhase === 'filling' || state.overfeedPhase === 'sorting';
+  bufferDemo.disabled = alarm || pauseAtCongestion || overfeedActive;
   rejectDemo.disabled = alarm || rejectDemoCount !== null || !(ready || batchComplete);
+  const groupCondition = state.overfeedPhase === 'releasing' ? 'Chốt mở để cả nhóm cùng vào vùng gắp.'
+    : state.overfeedPhase === 'sorting' ? (state.pickBeltSpeed < state.beltSpeed
+      ? 'Băng gắp giảm tốc để robot xử lý những vật đang chạy.' : 'Các vật đã qua chốt cùng chạy trên băng gắp.')
+      : 'Vùng đệm gom nhiều vật để nhả trong cùng một lần mở chốt.';
   write($('buffer-condition'), congested ? 'VÙNG ĐỆM ĐẦY · ' + format(geometry.buffer.capacity) + ' vật dồn sát chốt.'
     : pauseAtCongestion ? 'Đang cấp ' + format(congestionDemoSize) + ' vật để tạo cảnh ùn tắc.'
-      : 'Vật dồn trước một chốt. Cảm biến báo có vật, tay đẩy cấp từng chiếc khi robot sẵn sàng.');
+      : overfeedActive ? groupCondition : 'Vật dồn trước một chốt. Cảm biến báo có vật, tay đẩy cấp từng chiếc khi robot sẵn sàng.');
   write($('feed-status'), !state.liveFeed ? 'Bấm Thêm sản phẩm để cấp vật.'
     : format(state.onBeltCount) + ' trên băng · ' + format(state.pendingProducts) + ' chờ cấp');
   const cycleInfo = state.lastCycleDuration !== null
@@ -299,7 +323,7 @@ function renderUI() {
   write($('reject-pusher-status'), state.rejectPusher > 0 ? 'Đang chạy chu kỳ đẩy' : 'Sẵn sàng');
   write($('camera-target'), state.camera?.accepted && !state.vacuumOn && state.object.status === 'tracked'
     ? format(state.target[0] * 1000, 1) + ' mm' : '—');
-  renderOverfeed();
+  renderOverfeed(overfeedActive);
   renderEvents();
 
   jogButtons.forEach((button) => { button.disabled = !inspect; });
@@ -387,9 +411,9 @@ function startOverfeedDemo() {
   }
   pauseAtCongestion = false;
   rejectDemoCount = null;
-  switchAfterOverfeedFill = true;
+  showOverviewAt = Infinity;
   notice = '';
-  chooseView('buffer');
+  chooseView('burst');
   refresh();
   $('overfeed-test').scrollIntoView({ block: 'start' });
 }
@@ -418,7 +442,7 @@ $('reset').addEventListener('click', () => {
   bufferPage = 0;
   pauseAtCongestion = false;
   rejectDemoCount = null;
-  switchAfterOverfeedFill = false;
+  showOverviewAt = null;
   notice = '';
   lastFrame = null;
   telemetry.clear();
@@ -497,6 +521,7 @@ function setWorkspaceVisible(visible) {
 }
 
 for (const button of viewButtons) button.addEventListener('click', () => {
+  showOverviewAt = null;
   chooseView(button.dataset.view);
   if (button === bufferFocus) $('view-title').scrollIntoView({ block: 'nearest' });
 });
@@ -553,7 +578,7 @@ $('download-trace').addEventListener('click', () => telemetry.download());
 
 async function loadView() {
   try {
-    const { createScene } = await import('./scene.mjs?v=single-buffer');
+    const { createScene } = await import('./scene.mjs?v=burst-release');
     scene = createScene($('scene-canvas'));
     setWorkspaceVisible(workspaceVisible);
     chooseView(selectedView);
@@ -563,6 +588,7 @@ async function loadView() {
     info.hidden = false;
     workspaceButton.disabled = true;
     bufferFocus.disabled = true;
+    $('overfeed-view').disabled = true;
     showWorkspace.disabled = true;
     $('preview-path').disabled = true;
     write(info, 'Không mở được cảnh 3D. Thử trình duyệt hỗ trợ tăng tốc WebGL. Điều khiển và đồ thị vẫn hoạt động.');
@@ -575,9 +601,12 @@ function animate(now) {
   lastFrame = now;
   if (state.running && dt > 0) {
     sim.tick(dt);
-    if (switchAfterOverfeedFill && state.overfeedPhase === 'sorting') {
-      switchAfterOverfeedFill = false;
-      if (selectedView === 'buffer') chooseView('overview');
+    if (showOverviewAt !== null && state.overfeedPhase === 'sorting') {
+      if (showOverviewAt === Infinity) showOverviewAt = state.elapsed + .70;
+      if (state.elapsed >= showOverviewAt) {
+        showOverviewAt = null;
+        if (selectedView === 'burst') chooseView('overview');
+      }
     }
     if (pauseAtCongestion && state.bufferCongested && state.bufferSensor) {
       sim.pause();
