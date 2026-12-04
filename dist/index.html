@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#142332">
   <title>SCARA Lab · Dây chuyền gắp trên băng tải</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=six-buffer">
+  <link rel="stylesheet" href="styles.css?v=compact-buffer">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -48,12 +48,12 @@
       <section class="buffer-guide" id="buffer-guide" aria-labelledby="buffer-title">
         <div class="buffer-guide-copy">
           <h2 id="buffer-title">Vùng đệm băng tải</h2>
-          <p id="buffer-condition" role="status">Vật chờ trước vạch nhả. Robot xong lượt gắp mới nhả vật đầu hàng.</p>
+          <p id="buffer-condition" role="status">Hai hàng so le, mỗi hàng chứa ba vật. Robot nhận từng vật khi sẵn sàng.</p>
         </div>
-        <div class="buffer-flow" role="img" aria-label="Camera nhận dạng tại X bằng 710 mm. Vật đi theo chiều âm X qua đoạn chờ dài 325 mm có sức chứa 6 vật. Tâm vật đầu hàng ở X bằng 385 mm khi chờ nhả vào vùng gắp.">
-          <span class="buffer-step">Camera <small>710 mm</small></span><span aria-hidden="true">←</span>
-          <span class="buffer-step buffer-hold">Đoạn chờ <small>325 mm · 6 vật</small></span><span aria-hidden="true">←</span>
-          <span class="buffer-step">Vạch nhả <small>Tâm vật · 385 mm</small></span><span aria-hidden="true">←</span>
+        <div class="buffer-flow" role="img" aria-label="Camera nhận dạng tại X bằng 530 mm. Vùng đệm dài 145 mm chứa sáu vật, xếp thành hai hàng so le. Hai tấm chặn ứng với tâm vật đầu hàng tại X bằng 385 và 394 mm.">
+          <span class="buffer-step">Camera <small>530 mm</small></span><span aria-hidden="true">←</span>
+          <span class="buffer-step buffer-hold">Đệm 145 mm <small>2 hàng · 6 vật</small></span><span aria-hidden="true">←</span>
+          <span class="buffer-step">Vạch nhả <small>385 / 394 mm</small></span><span aria-hidden="true">←</span>
           <span class="buffer-step">Vùng gắp</span>
         </div>
         <div class="buffer-actions">
@@ -69,7 +69,7 @@
             <p id="buffer-queue-detail">Chưa có vật. Bấm Thêm sản phẩm để xếp hàng.</p>
             <div class="buffer-queue-state">
               <output id="buffer-count">0 vật chờ gắp trong lô</output>
-              <p class="buffer-stop-state" id="buffer-stop-state" role="status">Tấm chặn đang hạ</p>
+              <p class="buffer-stop-state" id="buffer-stop-state" role="status">Tấm 1 đã hạ · Tấm 2 đã hạ</p>
             </div>
           </div>
           <ol class="buffer-queue-items" id="buffer-queue-items" role="list" aria-labelledby="buffer-queue-title"></ol>
@@ -309,7 +309,7 @@
           <p class="formula">x vật = x camera − Δn × 0,1 mm</p>
         </div></section>
         <section class="card results-card"><div class="card-head"><div><h2>Xử lý ảnh giả lập &amp; vai trò q4</h2><p>Nhận dạng từ ảnh RGB tổng hợp, không cần camera thật</p></div><svg class="head-icon" aria-hidden="true"><use href="#i-camera"/></svg></div><div class="card-body prose">
-          <p>Mỗi chu kỳ tạo một vật chữ nhật hoặc chữ L có vị trí và góc ngẫu nhiên trên băng tải. Ảnh nhìn từ trên có độ phân giải 240 × 200 pixel, với hiệu chuẩn 0,5 mm/pixel. Bộ nhận dạng phân vùng theo màu, tìm miền liên thông lớn nhất, tính tâm và mômen diện tích để ước lượng góc vật. Mômen bậc ba phân biệt hai hướng ngược nhau của vật chữ L; vật chữ nhật có hai hướng tương đương cách nhau 180°.</p>
+          <p>Camera quan sát vật chữ nhật và vật chữ L với các góc xoay khác nhau. Ảnh nhìn từ trên có độ phân giải 240 × 200 pixel khi cấp tự do và 240 × 250 pixel với vùng đệm hai hàng. Tỷ lệ là 0,5 mm/pixel. Bộ nhận dạng phân vùng theo màu, tìm miền liên thông lớn nhất, tính tâm và mômen diện tích để ước lượng góc vật. Mômen bậc ba phân biệt hai hướng ngược nhau của vật chữ L. Vật chữ nhật có hai hướng tương đương cách nhau 180°.</p>
           <p>Tâm và góc nhận dạng được đưa vào động học ngược. Khay A nhận vật chữ L màu xanh. Khay B nhận vật chữ nhật màu cam. Hai khay có hướng chuẩn 0°. Khi gắp, đầu kẹp khớp hướng vật. Khi di chuyển, khớp q4 xoay để vật về hướng chuẩn trước khi hạ. Liên kết gắp giữ nguyên độ lệch giữa vật và đầu kẹp, nên sai số nhận dạng còn được phản ánh ở sai số góc đặt.</p>
           <p>Băng tải đưa vật đã đánh dấu đỏ đến tay đẩy. Tay đẩy đưa vật ngang qua máng vào khay lỗi. Robot tiếp tục gắp các vật đạt.</p>
           <p class="formula">ψ = q1 + q2 − q4 · q4 = q1 + q2 − ψ</p>
@@ -323,6 +323,6 @@
     </section>
     <footer class="footer"><span>SCARA LAB <span>·</span> Đồ án EE3065</span><span>Đơn vị hiển thị mm, độ và giây · Mô phỏng học tập</span></footer>
   </main>
-  <script type="module" src="app.mjs?v=six-buffer"></script>
+  <script type="module" src="app.mjs?v=compact-buffer"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-import { createSimulation, FAST_CYCLE_TIME, geometry } from './simulation.mjs?v=six-buffer';
+import { createSimulation, FAST_CYCLE_TIME, geometry } from './simulation.mjs?v=compact-buffer';
 import { createTelemetry } from './telemetry.mjs';
 import { workspaceBounds } from './workspace.mjs';
 import { createPlanningPanel } from './planning-panel.mjs';
@@ -179,16 +179,16 @@ function renderUI() {
   $('buffer-guide').hidden = !buffered;
   const congested = state.bufferCongested;
   $('buffer-guide').dataset.congested = String(congested);
-  const stopLift = state.bufferStopLift;
+  const stopLifts = state.bufferStopLifts;
   const stopStatus = $('buffer-stop-state');
-  stopStatus.dataset.raised = String(stopLift >= 1);
-  write(stopStatus, stopLift >= 1 ? 'Tấm chặn đang giữ vật'
-    : stopLift > 0 ? 'Tấm chặn đang nâng' : 'Tấm chặn đang hạ');
+  stopStatus.dataset.raised = String(stopLifts.some((lift) => lift >= 1));
+  write(stopStatus, stopLifts.map((lift, index) => 'Tấm ' + (index + 1)
+    + (lift >= 1 ? ' giữ vật' : lift > 0 ? ' đang nâng' : ' đã hạ')).join(' · '));
   bufferDemo.disabled = alarm || pauseAtCongestion;
   rejectDemo.disabled = alarm || rejectDemoCount !== null || !(ready || batchComplete);
   write($('buffer-condition'), congested ? 'ÙN TẮC VÙNG ĐỆM · Đã đủ ' + format(geometry.buffer.capacity) + ' vật.'
     : pauseAtCongestion ? 'Đang cấp ' + format(congestionDemoSize) + ' vật để tạo cảnh ùn tắc.'
-      : 'Vật chờ trước vạch nhả. Robot xong lượt gắp mới nhả vật đầu hàng.');
+      : 'Hai hàng so le, mỗi hàng chứa ba vật. Robot nhận từng vật khi sẵn sàng.');
   write($('feed-status'), !state.liveFeed ? 'Bấm Thêm sản phẩm để cấp vật.'
     : format(state.onBeltCount) + ' trên băng · ' + format(state.pendingProducts) + ' chờ cấp');
   const cycleInfo = state.lastCycleDuration !== null
@@ -458,7 +458,7 @@ $('download-trace').addEventListener('click', () => telemetry.download());
 
 async function loadView() {
   try {
-    const { createScene } = await import('./scene.mjs?v=six-buffer');
+    const { createScene } = await import('./scene.mjs?v=compact-buffer');
     scene = createScene($('scene-canvas'));
     setWorkspaceVisible(workspaceVisible);
     chooseView(selectedView);

@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 import { createWorkspaceOverlay } from './workspace-overlay.mjs';
 import { partOutline, sortingTrays } from './vision.mjs';
-import { ENCODER_PITCH, geometry } from './simulation.mjs?v=six-buffer';
+import { ENCODER_PITCH, geometry } from './simulation.mjs?v=compact-buffer';
 
 const TAU = Math.PI * 2;
 const INITIAL_Q = [-1.139, 1.643, 0.030, 0.504];
@@ -10,13 +10,8 @@ const VIEWS = {
   top: { focus: [0.19, 0.02, -0.038], azimuth: 0.05, polar: 0.055, distance: 1.20 },
   workspace: { focus: [0.035, 0.10, 0], azimuth: 0, polar: 0.045, distance: 1.58 },
   camera: { focus: [0.43, 0.16, -0.17], azimuth: 0.70, polar: 0.90, distance: 0.77 },
-  buffer: { focus: [0.535, 0.14, -0.154], azimuth: 0.48, polar: 0.57, distance: 0.79 },
+  buffer: { focus: [0.423, 0.138, -0.150], azimuth: 0.52, polar: 0.42, distance: 0.56 },
   reject: { focus: [0.101, 0.098, -0.170], azimuth: -2.55, polar: 0.68, distance: 0.55 },
-};
-const BUFFERED_VIEWS = {
-  overview: { ...VIEWS.overview, focus: [0.31, 0.15, -0.078], distance: 1.29 },
-  top: { ...VIEWS.top, focus: [0.28, 0.02, -0.052], distance: 1.32 },
-  camera: { ...VIEWS.camera, focus: [0.61, 0.16, -0.17] },
 };
 
 const metal = (color, metallic = 0.38, roughness = 0.42) =>
@@ -184,16 +179,6 @@ function makePlatform(scene, materials) {
   id.rotation.x = -Math.PI / 2;
   root.add(id);
 
-  // Support the upstream conveyor legs and camera pedestal past the original platform.
-  const extensionLength = geometry.buffer.beltInlet - 0.638 + 0.035;
-  const extension = group(root, 0.465 + extensionLength / 2, 0, -0.14);
-  plate(extension, structure, extensionLength, 0.012, 0.336, 0.012, 0, 0.006, 0);
-  plate(extension, blueSteel, extensionLength - 0.006, 0.004, 0.324, 0.009, 0, 0.019, 0);
-  plate(extension, gunmetal, extensionLength - 0.012, 0.001, 0.310, 0.007, 0, 0.024, 0, 0.0005);
-  for (const x of [-extensionLength / 2 + 0.015, extensionLength / 2 - 0.015]) {
-    for (const z of [-0.138, 0.138]) round(extension, steel, 0.004, 0.0015, x, 0.027, z);
-  }
-  return extension;
 }
 
 function makeRobot(scene, m) {
@@ -262,10 +247,10 @@ function makeRobot(scene, m) {
   return { head, elbow, wrist, tool, left, right, vacuumLamp };
 }
 
-function makeBelt(scene, m, maxX) {
+function makeBelt(scene, m) {
   const { structure, steel, blueSteel, black, gunmetal, yellow, rubber } = m;
   const belt = group(scene, 0, 0, -0.150);
-  const minX = geometry.beltOutlet;
+  const { beltOutlet: minX, beltInlet: maxX } = geometry;
   const center = (minX + maxX) / 2;
   const length = maxX - minX;
   plate(belt, structure, length + 0.028, 0.019, 0.156, 0.012, center, 0.075, 0);
@@ -283,16 +268,12 @@ function makeBelt(scene, m, maxX) {
         block(belt, blueSteel, end - start - 0.018, 0.002, 0.0015, middle, 0.095, z * 1.115, false);
       }
     }
-    const railFasteners = [minX + 0.012, 0.165, 0.267, 0.372, 0.482, maxX - 0.012];
-    if (maxX > geometry.beltInlet) railFasteners.push(0.585, 0.688);
-    for (const x of railFasteners) {
+    for (const x of [minX + 0.012, 0.165, 0.267, 0.372, 0.482, maxX - 0.012]) {
       if (z < 0 && x > exitStart && x < exitEnd) continue;
       round(belt, black, 0.0024, 0.0017, x, 0.1081, z);
     }
   }
-  const supportLocations = [minX + 0.036, maxX - 0.039];
-  if (maxX > geometry.beltInlet) supportLocations.push(center);
-  for (const x of supportLocations) {
+  for (const x of [minX + 0.036, maxX - 0.039]) {
     for (const z of [-0.050, 0.050]) {
       block(belt, structure, 0.019, 0.053, 0.020, x, 0.052, z);
       plate(belt, blueSteel, 0.035, 0.002, 0.037, 0.003, x, 0.0265, z);
@@ -333,7 +314,7 @@ function makeBelt(scene, m, maxX) {
   const name = label('CONVEYOR  /  −X', 0.190, { size: 48, background: '#233948' });
   name.position.set(0.338, 0.084, 0.079);
   belt.add(name);
-  return { belt, update };
+  return update;
 }
 
 function makeRejectStation(scene, m) {
@@ -391,24 +372,29 @@ function makeRejectStation(scene, m) {
 }
 
 function makeBufferMarker(scene) {
-  const { bufferX, buffer: { scanX, capacity, spacing }, visionMount: { scanY } } = geometry;
+  const { bufferX, buffer: { scanX, capacity, spacing, lanes }, visionMount: { scanY } } = geometry;
   const marker = group(scene, 0, 0.1085, -scanY);
   const length = scanX - bufferX;
   const center = (scanX + bufferX) / 2;
-  const width = 0.096;
+  const width = 0.106;
   const color = 0xffc568;
   const fill = new THREE.MeshBasicMaterial({ color, opacity: 0.43, transparent: true, depthWrite: false, toneMapped: false });
   const edge = new THREE.MeshBasicMaterial({ color, toneMapped: false });
   const surface = mesh(marker, new THREE.PlaneGeometry(length, width), fill, center, 0, 0, false);
   surface.rotation.x = -Math.PI / 2;
-  for (const z of [-width / 2, width / 2]) {
-    block(marker, edge, length, 0.0008, 0.0025, center, 0.0005, z, false);
-    for (let index = 0; index < capacity; index += 1) {
-      block(marker, edge, 0.003, 0.0008, 0.010, bufferX + index * spacing, 0.0006, z * 0.88, false);
+  const releaseStripe = new THREE.MeshBasicMaterial({ color: 0xffe9b0, toneMapped: false });
+  for (const lane of lanes) {
+    const laneZ = scanY - lane.y;
+    const edgeZ = Math.sign(laneZ) * width / 2;
+    block(marker, edge, length, 0.0008, 0.0025, center, 0.0005, edgeZ, false);
+    block(marker, releaseStripe, 0.004, 0.0008, width / 2 - 0.004, lane.gateX, 0.0005, laneZ, false);
+    for (let index = 0; index < capacity / lanes.length; index += 1) {
+      block(marker, edge, 0.002, 0.0008, 0.006, lane.gateX + index * spacing, 0.0006, edgeZ * 0.90, false);
     }
   }
-  const releaseStripe = new THREE.MeshBasicMaterial({ color: 0xffe9b0, toneMapped: false });
-  block(marker, releaseStripe, 0.008, 0.0008, width, bufferX, 0.0005, 0, false);
+  for (let start = bufferX + 0.006; start < scanX - 0.010; start += 0.020) {
+    block(marker, releaseStripe, 0.009, 0.0008, 0.0014, start, 0.0006, 0, false);
+  }
   return (visible, congested) => {
     marker.visible = visible;
     fill.color.setHex(congested ? 0xd52b38 : color);
@@ -419,23 +405,30 @@ function makeBufferMarker(scene) {
 }
 
 function makeBufferStop(scene, materials) {
-  const stop = group(scene, geometry.bufferStopX, 0.1085, -geometry.visionMount.scanY);
-  const blade = group(stop);
+  const { bufferX, bufferStopX, buffer: { lanes }, visionMount: { scanY } } = geometry;
+  const stop = group(scene, 0, 0.1085, -scanY);
   const glass = new THREE.MeshBasicMaterial({ color: 0x80d9ed, transparent: true, opacity: 0.46,
     depthWrite: false, toneMapped: false });
   const rim = new THREE.MeshBasicMaterial({ color: 0x9bebf9, toneMapped: false });
   const height = 0.052;
-  const width = 0.098;
-  block(blade, glass, 0.003, height, width, 0, height / 2, 0, false);
-  block(blade, rim, 0.005, 0.003, width + 0.003, 0, height, 0, false);
-  for (const side of [-1, 1]) {
-    block(blade, rim, 0.0045, height, 0.0028, 0, height / 2, side * width / 2, false);
-    block(stop, materials.gunmetal, 0.015, 0.018, 0.013, 0, -0.002, side * 0.056, false);
-    block(stop, materials.steel, 0.010, 0.0025, 0.009, 0, 0.008, side * 0.056, false);
-  }
-  return (visible, lift) => {
+  const width = 0.049;
+  const blades = lanes.map(({ y, gateX }) => {
+    const z = scanY - y;
+    const support = group(stop, gateX + bufferStopX - bufferX, 0, z);
+    const blade = group(support);
+    block(blade, glass, 0.003, height, width, 0, height / 2, 0, false);
+    block(blade, rim, 0.005, 0.003, width + 0.003, 0, height, 0, false);
+    for (const edge of [-width / 2, width / 2]) {
+      block(blade, rim, 0.0045, height, 0.0028, 0, height / 2, edge, false);
+    }
+    const outerZ = Math.sign(z) * width / 2;
+    block(support, materials.gunmetal, 0.015, 0.018, 0.010, 0, -0.002, outerZ, false);
+    block(support, materials.steel, 0.010, 0.0025, 0.008, 0, 0.008, outerZ, false);
+    return blade;
+  });
+  return (visible, lifts) => {
     stop.visible = visible;
-    blade.position.y = -0.057 * (1 - lift);
+    blades.forEach((blade, index) => { blade.position.y = -0.057 * (1 - (lifts?.[index] ?? 0)); });
   };
 }
 
@@ -475,7 +468,7 @@ function makeVision(scene, m) {
     [0, lensBottom, 0], [0, 0.107, -0.049],
     [0, lensBottom, 0], [0, 0.107, 0.049],
   ], 0x51ffdf, 0.30);
-  return { mount: root, beam: beamMat };
+  return beamMat;
 }
 
 function makeOutput(scene, m) {
@@ -637,14 +630,13 @@ export function createScene(canvas) {
   grid.material.transparent = true;
   grid.material.opacity = 0.29;
   scene.add(grid);
-  const platformExtension = makePlatform(scene, materials);
+  makePlatform(scene, materials);
   const robot = makeRobot(scene, materials);
-  const freeBelt = makeBelt(scene, materials, geometry.beltInlet);
-  const bufferedBelt = makeBelt(scene, materials, geometry.buffer.beltInlet);
+  const updateBelt = makeBelt(scene, materials);
   const updateRejectStation = makeRejectStation(scene, materials);
   const updateBufferMarker = makeBufferMarker(scene);
   const updateBufferStop = makeBufferStop(scene, materials);
-  const vision = makeVision(scene, materials);
+  const visionBeam = makeVision(scene, materials);
   const outputs = makeOutput(scene, materials);
   const beacon = makeBeacon(scene, materials);
   const tracking = makePart(scene, materials);
@@ -661,7 +653,6 @@ export function createScene(canvas) {
     focus: new THREE.Vector3(...VIEWS.overview.focus),
   };
   let selectedView = 'overview';
-  let bufferedLayout = false;
   let drag = null;
   let removed = false;
 
@@ -674,18 +665,14 @@ export function createScene(canvas) {
     renderer.render(scene, camera);
   }
 
-  function applyView(name) {
-    const preset = (bufferedLayout && BUFFERED_VIEWS[name]) || VIEWS[name];
+  function setView(name) {
+    const preset = VIEWS[name];
     if (!preset) return;
     selectedView = name;
     view.azimuth = preset.azimuth;
     view.polar = preset.polar;
     view.distance = preset.distance;
     view.focus.set(...preset.focus);
-  }
-
-  function setView(name) {
-    applyView(name);
     render();
   }
 
@@ -712,16 +699,8 @@ export function createScene(canvas) {
     updateObstaclePosts(state.obstacles);
     updateRejectStation(state.rejectPusher);
     const buffered = state.feedMode === 'buffered';
-    if (buffered !== bufferedLayout) {
-      bufferedLayout = buffered;
-      if (Object.hasOwn(BUFFERED_VIEWS, selectedView)) applyView(selectedView);
-    }
-    platformExtension.visible = buffered;
-    freeBelt.belt.visible = !buffered;
-    bufferedBelt.belt.visible = buffered;
-    vision.mount.position.x = buffered ? geometry.buffer.scanX : geometry.visionMount.scanX;
     updateBufferMarker(buffered, state.bufferCongested);
-    updateBufferStop(buffered, state.bufferStopLift ?? 0);
+    updateBufferStop(buffered, state.bufferStopLifts);
     const q = state.q || INITIAL_Q;
     robot.head.rotation.y = q[0];
     robot.elbow.rotation.y = q[1];
@@ -771,10 +750,9 @@ export function createScene(canvas) {
     for (let i = 0; i < beacon.length; i++) {
       beacon[i].scale.x = beacon[i].scale.z = light === i ? 1.12 : 0.84;
     }
-    vision.beam.opacity = state.fault ? 0.03 : state.running ? 0.11 : 0.05;
+    visionBeam.opacity = state.fault ? 0.03 : state.running ? 0.11 : 0.05;
     const travel = Number.isFinite(state.beltTravel) ? state.beltTravel : geometry.beltDirection * (state.encoder || 0) * ENCODER_PITCH;
-    const belt = buffered ? bufferedBelt : freeBelt;
-    belt.update(travel);
+    updateBelt(travel);
     render();
   }
 

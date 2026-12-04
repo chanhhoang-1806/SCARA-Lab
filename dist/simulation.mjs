@@ -12,13 +12,17 @@ const NORMAL_SPEED = 0.09;
 const MIN_ARM_SPEED = 0.80;
 const MAX_ARM_SPEED = 1.25;
 const BUFFER_X = 0.385;
-const BUFFER_SCAN_X = 0.710;
-const BUFFER_CAMERA_OFFSET = BUFFER_SCAN_X - cameraScanX;
 const FEED_SPACING = 0.060;
-const BUFFER_CAPACITY = 1 + Math.floor((BUFFER_SCAN_X - BUFFER_X) / FEED_SPACING);
+const BUFFER_LANES = Object.freeze([
+  Object.freeze({ y: 0.122, gateX: BUFFER_X }),
+  Object.freeze({ y: 0.178, gateX: 0.394 }),
+]);
+const bufferLaneCapacity = (gateX) => 1 + Math.floor((cameraScanX - gateX) / FEED_SPACING);
+const BUFFER_CAPACITY = BUFFER_LANES.reduce((total, { gateX }) => total + bufferLaneCapacity(gateX), 0);
 const bufferedCalibration = Object.freeze({ ...cameraCalibration,
-  minX: cameraCalibration.minX + BUFFER_CAMERA_OFFSET, maxX: cameraCalibration.maxX + BUFFER_CAMERA_OFFSET });
-const BUFFER_STOP_X = BUFFER_X - 0.027;
+  minY: 0.0875, maxY: 0.2125, height: 250 });
+const BUFFER_STOP_OFFSET = 0.027;
+const BUFFER_STOP_X = BUFFER_X - BUFFER_STOP_OFFSET;
 const BUFFER_STOP_RISE_DISTANCE = 0.015;
 const BUFFER_STOP_CLEARANCE = 0.034;
 const GUIDED_YAW_LIMIT = 35;
@@ -42,8 +46,8 @@ export const geometry = Object.freeze({
   beltOutlet: 0.052,
   beltDirection: -1,
   bufferX: BUFFER_X,
-  buffer: Object.freeze({ scanX: BUFFER_SCAN_X, feedX: workpieceFeedX + BUFFER_CAMERA_OFFSET,
-    beltInlet: 0.752, capacity: BUFFER_CAPACITY, spacing: FEED_SPACING }),
+  buffer: Object.freeze({ scanX: cameraScanX, feedX: workpieceFeedX,
+    beltInlet: 0.572, capacity: BUFFER_CAPACITY, spacing: FEED_SPACING, lanes: BUFFER_LANES }),
   bufferStopX: BUFFER_STOP_X,
   rejectStation: Object.freeze({ x: 0.090, startY: 0.089, pushY: 0.235, chuteY: 0.202, binY: 0.283, binZ: 0.090 }),
   visionMount: Object.freeze({
@@ -63,9 +67,7 @@ export const geometry = Object.freeze({
 const { H0, L1, L2, L4, lower, upper, objectStart, place, home, beltInlet, beltOutlet, beltDirection, rejectStation } = geometry;
 const PICK_ENTRY_X = 0.39;
 const PICK_EXIT_X = 0.16;
-const inBufferedZone = ({ status, x }) => status === 'tracked' && x >= BUFFER_X - EPS && x <= BUFFER_SCAN_X + EPS;
-const scanPosition = (mode) => mode === 'buffered' ? BUFFER_SCAN_X : cameraScanX;
-const nearBufferStop = ({ x }) => Math.abs(x - BUFFER_STOP_X) < BUFFER_STOP_CLEARANCE;
+const inBufferedZone = ({ status, x }) => status === 'tracked' && x >= BUFFER_X - EPS && x <= cameraScanX + EPS;
 const REJECT_PUSH_TIME = 0.22;
 const REJECT_RETURN_TIME = 0.16;
 const REJECT_DURATION = REJECT_PUSH_TIME + REJECT_RETURN_TIME;
@@ -545,19 +547,16 @@ export function createSimulation(initial = {}) {
     get bufferOccupancy() {
       return this.feedMode === 'buffered' ? this.beltItems.filter(inBufferedZone).length : 0;
     },
-    get bufferStopLift() {
-      if (!this.liveFeed || this.feedMode !== 'buffered') return 0;
-      const front = this.beltItems.find(({ status, x }) => status === 'tracked' && x >= BUFFER_X - EPS);
-      if (!front || front.x >= BUFFER_X + BUFFER_STOP_RISE_DISTANCE) return 0;
-      if ((!captured && isOnBelt(this.object) && nearBufferStop(this.object))
-          || this.beltItems.some(item => item.status === 'rejected' && nearBufferStop(item))) return 0;
-      return Math.min(1, 1 - (front.x - BUFFER_X) / BUFFER_STOP_RISE_DISTANCE);
-    },
+    get bufferStopLifts() { return BUFFER_LANES.map(bufferStopLiftForLane); },
+    get bufferStopLift() { return Math.min(...this.bufferStopLifts); },
     get bufferCongested() {
       if (this.feedMode !== 'buffered' || this.pendingProducts === 0) return false;
       const queued = this.beltItems.filter(inBufferedZone);
-      return queued.length === BUFFER_CAPACITY
-        && queued.every(({ x }, index) => Math.abs(x - (BUFFER_X + index * FEED_SPACING)) <= EPS);
+      return queued.length === BUFFER_CAPACITY && BUFFER_LANES.every(({ gateX }, lane) => {
+        const positions = queued.filter(item => item.bufferLane === lane).map(item => item.x).sort((a, b) => a - b);
+        return positions.length === bufferLaneCapacity(gateX)
+          && positions.every((x, index) => Math.abs(x - (gateX + index * FEED_SPACING)) <= EPS);
+      });
     },
   };
   let plan;
@@ -566,6 +565,7 @@ export function createSimulation(initial = {}) {
   let vacuumPending = false;
   let rejectPending = false;
   let rejectMotion = null;
+  let rejectReservation = null;
   let captured = false;
   let released = false;
   let started = false;
@@ -575,11 +575,9 @@ export function createSimulation(initial = {}) {
   let graspOffset = null;
 
   function makeWorkpiece(id, settings = state, yawLimit) {
-    const item = settings.visionEnabled
+    return settings.visionEnabled
       ? { ...generateWorkpiece(settings.visionSeed, id, settings.visionShape, yawLimit), status: 'incoming', visible: true }
       : { ...poseObject(objectStart), shape: sortingTrays.cyan.shape, color: 'cyan', id };
-    if (settings.feedMode === 'buffered') item.x += BUFFER_CAMERA_OFFSET;
-    return item;
   }
 
   function prepareWorkpiece(cycle, settings = state) {
@@ -662,14 +660,34 @@ export function createSimulation(initial = {}) {
     return Boolean(item?.visible && item.status !== 'held' && item.status !== 'placed');
   }
 
+  function bufferStopLiftForLane({ gateX }, lane) {
+    if (!state.liveFeed || state.feedMode !== 'buffered') return 0;
+    const front = state.beltItems.find(item => item.bufferLane === lane && inBufferedZone(item) && item.x >= gateX - EPS);
+    if (!front || front.x >= gateX + BUFFER_STOP_RISE_DISTANCE) return 0;
+    const bladeX = gateX - BUFFER_STOP_OFFSET;
+    const crossing = ({ bufferLane, x }) => (bufferLane === undefined || bufferLane === lane)
+      && Math.abs(x - bladeX) < BUFFER_STOP_CLEARANCE;
+    if ((!captured && isOnBelt(state.object) && crossing(state.object))
+        || state.beltItems.some(item => item.status === 'rejected' && crossing(item))) return 0;
+    return clamp(1 - (front.x - gateX) / BUFFER_STOP_RISE_DISTANCE, 0, 1);
+  }
+
   function feedProduct() {
     if (state.pendingProducts === 0) return;
-    const tail = state.beltItems.at(-1);
-    const x = state.feedMode === 'buffered' ? geometry.buffer.feedX : objectStart[0];
+    const buffered = state.feedMode === 'buffered';
+    const lane = buffered ? (nextPartId - 1) % BUFFER_LANES.length : undefined;
+    const tail = buffered ? state.beltItems.findLast(item => item.bufferLane === lane) : state.beltItems.at(-1);
+    const x = objectStart[0];
+    const activeLane = state.object.bufferLane;
     if ((tail && x - tail.x < FEED_SPACING)
-        || (!captured && isOnBelt(state.object) && x - state.object.x < FEED_SPACING)) return;
-    const item = makeWorkpiece(nextPartId, state, state.feedMode === 'buffered' ? GUIDED_YAW_LIMIT : undefined);
+        || (!captured && isOnBelt(state.object) && x - state.object.x < FEED_SPACING
+            && (!buffered || activeLane === undefined || lane === activeLane))) return;
+    const item = makeWorkpiece(nextPartId, state, buffered ? GUIDED_YAW_LIMIT : undefined);
     item.x = x;
+    if (buffered) {
+      item.bufferLane = lane;
+      item.y = BUFFER_LANES[lane].y + 0.045 * (item.y - objectStart[1]);
+    }
     nextPartId += 1;
     state.pendingProducts -= 1;
     state.beltItems.push(item);
@@ -727,43 +745,56 @@ export function createSimulation(initial = {}) {
     state.rejectEjected += 1;
     const index = state.beltItems.indexOf(item);
     if (index >= 0) state.beltItems.splice(index, 1);
+    if (rejectReservation === item) rejectReservation = null;
     rejectMotion = null;
     log('rejectEjected', 'Sản phẩm #' + item.id + ' đã vào khay loại.', 'success');
   }
 
   function advanceProducts(displacement) {
     const buffered = state.feedMode === 'buffered';
-    const scanX = scanPosition(state.feedMode);
-    let previousX = !captured && isOnBelt(state.object) ? state.object.x : -Infinity;
+    const active = !captured && isOnBelt(state.object) ? state.object : null;
+    const preceding = buffered ? BUFFER_LANES.map(() => -Infinity) : [active?.x ?? -Infinity];
+    const rejectEntry = rejectStation.x + FEED_SPACING;
     let spacingAtPusher = false;
     for (const item of state.beltItems) {
+      const lane = buffered ? item.bufferLane ?? 0 : 0;
       if (item === rejectMotion?.item) {
         if (rejectMotion.elapsed < REJECT_PUSH_TIME) {
-          previousX = item.x;
+          preceding[lane] = item.x;
           spacingAtPusher = true;
         }
         continue;
       }
       if (buffered || spacingAtPusher) {
-        const gate = item.status === 'rejected' ? -Infinity : BUFFER_X;
-        const limit = Math.max(buffered ? gate : -Infinity, previousX + FEED_SPACING);
         const unimpededX = item.x + displacement;
+        const activeAhead = buffered && active && active.x <= item.x + EPS
+          && (active.bufferLane === undefined || active.bufferLane === lane) ? active.x : -Infinity;
+        let gate = -Infinity;
+        if (buffered) {
+          if (item.status !== 'rejected') gate = BUFFER_LANES[lane].gateX;
+          else if (unimpededX <= rejectEntry + EPS) {
+            rejectReservation ??= rejectMotion?.item ?? item;
+            if (rejectReservation !== item) gate = rejectEntry;
+          }
+        }
+        const limit = Math.max(gate, Math.max(preceding[lane], activeAhead) + FEED_SPACING);
         // A held zone does not move its product with the independently driven pick belt.
         item.x = Math.min(item.x, Math.max(unimpededX, limit));
         // The encoder advances even when a piece waits behind the pusher.
         if (!buffered && item.status === 'tracked') item.heldTravel = (item.heldTravel ?? 0) + item.x - unimpededX;
       } else item.x += displacement;
-      if (item.status === 'incoming' && item.x <= scanX) scanProduct(item);
+      if (item.status === 'incoming' && item.x <= cameraScanX) scanProduct(item);
       if (item.status === 'rejected' && item.x <= rejectStation.x + EPS) {
         item.x = rejectStation.x;
         if (!rejectMotion) beginRejectPush(item);
         spacingAtPusher = true;
       }
       if (item.status === 'tracked' && item.x < PICK_EXIT_X) missProduct(item);
-      previousX = item.x;
+      preceding[lane] = item.x;
     }
-    // Products are spaced in order of insertion, with the outlet on the −X side.
-    while (state.beltItems[0]?.x < beltOutlet) state.beltItems.shift();
+    for (let i = state.beltItems.length - 1; i >= 0; i -= 1) {
+      if (state.beltItems[i].x < beltOutlet) state.beltItems.splice(i, 1);
+    }
     feedProduct();
   }
 
@@ -785,9 +816,10 @@ export function createSimulation(initial = {}) {
 
   function scheduleProduct() {
     const buffered = state.feedMode === 'buffered';
-    for (const item of state.beltItems) {
+    const queue = buffered ? [...state.beltItems].sort((a, b) => a.id - b.id) : state.beltItems;
+    for (const item of queue) {
       if (item.status !== 'tracked') continue;
-      if (buffered && item.x > BUFFER_X + EPS) return;
+      if (buffered && item.x > BUFFER_LANES[item.bufferLane ?? 0].gateX + EPS) return;
       if (!buffered && conveyorArrival(item.x, PICK_ENTRY_X, state.beltSpeed) > FAST_MAX_TOUCH) return;
       if (!buffered && item.nextPlanX !== undefined && item.x > item.nextPlanX) continue;
       const heldTravel = item.heldTravel ?? 0;
@@ -902,6 +934,7 @@ export function createSimulation(initial = {}) {
     vacuumPending = false;
     rejectPending = false;
     rejectMotion = null;
+    rejectReservation = null;
     started = false;
     hasPickCycle = false;
     Object.assign(state, { running: false, elapsed: 0, cycle: 1, cycleCount: 0, picked: 0, placed: 0, rejected: 0,
@@ -1045,7 +1078,7 @@ export function createSimulation(initial = {}) {
     }
     Object.assign(object, { x, y, z, yaw, visible: x >= beltOutlet - EPS });
     state.target = [x, y, z, yaw];
-    if (!state.visionEnabled && !state.camera && x <= scanPosition(state.feedMode) + EPS) {
+    if (!state.visionEnabled && !state.camera && x <= cameraScanX + EPS) {
       state.camera = { x, y, z, yaw, time: state.time, encoder: state.encoder, accepted: true };
       state.queueLength = 1;
       object.status = 'tracked';
@@ -1147,7 +1180,7 @@ export function createSimulation(initial = {}) {
       const nextEdge = plan?.edges.find((time) => time > state.time + EPS)
         ?? (state.phase === 'feeding' ? Infinity : state.duration);
       const scanTime = !state.visionEnabled && !state.camera && state.phase !== 'feeding'
-        ? conveyorArrival(state.workpiece.x, scanPosition(state.feedMode), state.beltSpeed) : Infinity;
+        ? conveyorArrival(state.workpiece.x, cameraScanX, state.beltSpeed) : Infinity;
       const untilScan = scanTime > state.time + EPS ? scanTime - state.time : Infinity;
       const h = Math.min(MAX_STEP, nextEdge - state.time, untilScan);
       if (plan) {
@@ -1335,11 +1368,10 @@ export function createSimulation(initial = {}) {
         log('guard', 'Lệnh JOG đi xuyên qua cấu hình kỳ dị.', 'warn');
         return false;
       }
-      const inlet = state.feedMode === 'buffered' ? geometry.buffer.beltInlet : beltInlet;
       for (let i = 1; i <= 12; i += 1) {
         const step = state.q.map((value, j) => j === axis ? value + delta * i / 12 : value);
         const [x, y, z] = forwardKinematics(step);
-        const lowBelt = x >= beltOutlet && x <= inlet && y >= 0.105 && y <= 0.195 && z < 0.113;
+        const lowBelt = x >= beltOutlet && x <= beltInlet && y >= 0.105 && y <= 0.195 && z < 0.113;
         const lowTray = x >= 0.11 && x <= (state.visionEnabled ? 0.39 : 0.27) && y >= -0.25 && y <= -0.13 && z < 0.11;
         if (Math.abs(Math.sin(step[1])) < SAFE_ELBOW || lowBelt || lowTray) {
           log('guard', 'Lệnh JOG bị chặn bởi vùng bảo vệ hoặc biên kỳ dị.', 'warn');
