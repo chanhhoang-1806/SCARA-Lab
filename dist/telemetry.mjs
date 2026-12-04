@@ -24,7 +24,7 @@ const ERROR_SERIES = [
 ];
 const tickFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 });
 
-export function createTelemetry(canvas) {
+export function createTelemetry(canvas, { historySeconds = HISTORY_SECONDS } = {}) {
   const ctx = canvas.getContext('2d');
   const samples = [];
   let metric = 'position';
@@ -51,7 +51,7 @@ export function createTelemetry(canvas) {
     const margin = width < 375 ? 39 : 53;
     const plot = { x: margin, y: 21, width: width - margin * 2, height: height - 54 };
     const end = Math.max(5, samples.at(-1)?.time ?? 0);
-    const start = Math.max(0, end - HISTORY_SECONDS);
+    const start = Math.max(0, end - historySeconds);
     const rows = windowSamples(samples, start).map((sample) => ({
       time: sample.time,
       values: metricValues(sample, metric),
@@ -112,7 +112,7 @@ export function createTelemetry(canvas) {
       keyboardTime = null;
     } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       const direction = event.key === 'ArrowLeft' ? -1 : 1;
-      const firstVisible = Math.max(0, latest - HISTORY_SECONDS);
+      const firstVisible = Math.max(0, latest - historySeconds);
       keyboardTime = Math.min(latest, Math.max(firstVisible, (keyboardTime ?? latest) + direction * SAMPLE_PERIOD * 2));
       pointer = null;
     } else {

@@ -205,6 +205,8 @@ Mô hình dùng phương trình $u=M(q)\ddot q+c(q,\dot q)+G(q)$, trong đó $u=
 
 Trình mô phỏng web giải trạng thái bằng **RK4**, bước tích phân tối đa **2 ms**. Tab **Đồ thị theo thời gian** hiển thị vị trí, vận tốc, gia tốc và sai số bám. Nút **CSV** xuất dữ liệu của phiên đang chạy.
 
+Bấm **Xem riêng đồ thị** hoặc mở `charts.html?run=1` trên máy chủ cục bộ để chạy một lô mẫu 12 vật trong trang đồ thị. Trang này hiển thị toàn bộ thời gian của lô và có nút xuất CSV.
+
 ### Kết quả đối chiếu trong bài tập lớn
 
 Các số dưới đây thuộc các ca kiểm chứng **Simscape Multibody R2025a** đã ghi trong tab **Thông số & kết quả**. Chỉ số RMS đo độ lớn sai số vị trí TCP trong toàn chu kỳ.

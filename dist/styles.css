@@ -300,6 +300,8 @@ select { display: block; width: 100%; appearance: none; min-height: 37px; border
 .metric-tabs { display: flex; flex-wrap: wrap; gap: 5px; }
 .metric-tabs button { border: 1px solid #dce4e6; border-radius: 7px; background: #f5f7f7; color: #435e72; padding: 5px 9px; min-height: 30px; font-size: .85rem; font-weight: 640; }
 .metric-tabs button[aria-pressed="true"], .metric-tabs button:hover { color: #153f59; background: #e4eff3; border-color: #c7dce4; }
+.chart-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.chart-actions a { text-decoration: none; }
 .chart-host { height: 195px; min-width: 0; padding-top: 8px; }
 .chart-host canvas { display: block; width: 100%; height: 100%; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 5px 14px; min-height: 23px; margin-top: 7px; color: #485b6b; font-size: .78rem; }
@@ -369,6 +371,19 @@ td { white-space: nowrap; }
 .notice { padding: 10px 14px; margin-bottom: 15px; border-radius: 8px; }
 .notice-danger { background: #f8e7e5; color: #8f3333; }
 
+.charts-page .topbar-inner { display: flex; justify-content: space-between; }
+.charts-back { padding: 7px 0; color: #d8e4ee; font-size: .9rem; font-weight: 650; text-underline-offset: 4px; }
+.charts-back:hover { color: #fff6ef; }
+.charts-back:focus-visible { outline: 2px solid #f1ac84; outline-offset: 4px; }
+.charts-page .workspace { max-width: 1250px; padding-bottom: 28px; }
+.charts-page .page-head { align-items: center; }
+.chart-page-tools { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px 16px; padding: 14px 17px; border-bottom: 1px solid var(--border); }
+.chart-page-actions { display: flex; align-items: stretch; flex-wrap: wrap; gap: 7px; }
+.chart-page-actions .button { min-height: 35px; }
+.chart-page-actions .button.primary { flex: 0 0 auto; min-width: 6.5rem; }
+.charts-page .chart-host { height: clamp(285px, 58vh, 610px); }
+.charts-page .chart-legend { margin-top: 10px; }
+
 @media (max-width: 1130px) {
   .topbar-inner, .workspace { padding-left: 22px; padding-right: 22px; }
   .workcell-grid, .monitor-grid { grid-template-columns: minmax(0, 1.9fr) minmax(305px, 1fr); }
@@ -409,6 +424,9 @@ td { white-space: nowrap; }
   .jog-axis > div { grid-column: auto; }
 }
 @media (max-width: 540px) {
+  .charts-page .topbar-inner { min-height: 54px; }
+  .chart-page-tools { padding: 12px; }
+  .charts-page .chart-host { height: clamp(285px, 54vh, 480px); }
   .buffer-guide { gap: 9px; padding: 10px; grid-template-columns: minmax(0, 1fr); }
   .buffer-actions { display: flex; flex-wrap: wrap; grid-column: 1; grid-row: 3; justify-content: space-between; align-items: center; }
   .buffer-buttons { justify-content: start; }

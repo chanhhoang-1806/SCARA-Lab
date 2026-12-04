@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#142332">
   <title>SCARA Lab · Dây chuyền gắp trên băng tải</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=autonomous-line">
+  <link rel="stylesheet" href="styles.css?v=charts-only">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -234,7 +234,13 @@
 
       <div class="monitor-grid">
         <section class="card telemetry-card" aria-labelledby="telemetry-title">
-          <div class="card-head"><div><h2 id="telemetry-title">Đồ thị theo thời gian</h2><p>Tín hiệu khớp và sai số bám trong mô phỏng web</p></div><button type="button" class="button secondary" id="download-trace" disabled><svg><use href="#i-download"/></svg><span>CSV</span></button></div>
+          <div class="card-head">
+            <div><h2 id="telemetry-title">Đồ thị theo thời gian</h2><p>Tín hiệu khớp và sai số bám trong mô phỏng web</p></div>
+            <div class="chart-actions">
+              <a class="button secondary" href="charts.html?run=1" target="_blank" rel="noopener">Xem riêng đồ thị</a>
+              <button type="button" class="button secondary" id="download-trace" disabled><svg><use href="#i-download"/></svg><span>CSV</span></button>
+            </div>
+          </div>
           <div class="card-body">
             <div class="metric-tabs" aria-label="Tín hiệu đồ thị">
               <button type="button" data-metric="position" aria-pressed="true">Vị trí</button><button type="button" data-metric="velocity" aria-pressed="false">Vận tốc</button><button type="button" data-metric="acceleration" aria-pressed="false">Gia tốc</button><button type="button" data-metric="tracking" aria-pressed="false">Bám vật</button>

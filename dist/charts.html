@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#142332">
+  <title>Đồ thị theo thời gian · SCARA Lab</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css?v=charts-only">
+</head>
+<body class="charts-page">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <span class="brand"><span>SCARA<span class="brand-accent"> LAB</span></span></span>
+      <a class="charts-back" href="./">Về mô phỏng 3D</a>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <noscript><p class="notice notice-danger">Bật JavaScript để xem đồ thị.</p></noscript>
+    <div class="page-head">
+      <h1 id="trace-title">Đồ thị theo thời gian</h1>
+      <p class="state-pill" id="trace-status" role="status" data-state="ready">Sẵn sàng</p>
+    </div>
+
+    <section class="card telemetry-card" aria-labelledby="trace-title">
+      <div class="chart-page-tools">
+        <div class="chart-page-actions" role="group" aria-label="Điều khiển mô phỏng">
+          <button class="button primary" id="trace-start" type="button"><span>Chạy</span></button>
+          <button class="button secondary" id="trace-reset" type="button">Đặt lại</button>
+          <button class="button secondary" id="download-trace" type="button" title="Tải dữ liệu đồ thị CSV" disabled>Tải CSV</button>
+        </div>
+        <div class="metric-tabs" role="group" aria-label="Tín hiệu đồ thị">
+          <button type="button" data-metric="position" aria-pressed="true">Vị trí</button>
+          <button type="button" data-metric="velocity" aria-pressed="false">Vận tốc</button>
+          <button type="button" data-metric="acceleration" aria-pressed="false">Gia tốc</button>
+          <button type="button" data-metric="tracking" aria-pressed="false">Bám vật</button>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="chart-host"><canvas id="telemetry-canvas" aria-label="Đồ thị tín hiệu SCARA theo thời gian"></canvas></div>
+        <div class="chart-legend" id="trace-legend"><span><i></i>J1 · Vai</span><span><i></i>J2 · Khuỷu</span><span><i></i>J3 · Trượt</span><span><i></i>J4 · Cổ tay</span></div>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="charts.mjs?v=charts-only"></script>
+</body>
+</html>
