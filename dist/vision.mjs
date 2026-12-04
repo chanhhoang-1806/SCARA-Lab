@@ -9,6 +9,7 @@ export const cameraCalibration = Object.freeze({
 export const partColors = Object.freeze({
   cyan: Object.freeze([68, 202, 200]), orange: Object.freeze([241, 154, 74]),
 });
+const defectColor = [218, 49, 71];
 export const sortingTrays = Object.freeze({
   cyan: Object.freeze({ id: 'A', shape: 'l', name: 'Khay A · chữ L xanh', pose: Object.freeze([0.19, -0.19, 0.125, 0]) }),
   orange: Object.freeze({ id: 'B', shape: 'rectangle', name: 'Khay B · chữ nhật cam', pose: Object.freeze([0.32, -0.19, 0.125, 0]) }),
@@ -70,7 +71,7 @@ export function renderCameraFrame(object, calibration = cameraCalibration) {
   const { width: w, height: h, minX, maxX, minY, maxY } = calibration;
   const data = new Uint8ClampedArray(w * h * 4);
   const cosine = Math.cos(object.yaw), sine = Math.sin(object.yaw);
-  const color = partColors[object.color] ?? partColors.cyan;
+  const color = object.defective ? defectColor : partColors[object.color] ?? partColors.cyan;
   for (let row = 0; row < h; row++) {
     const dy = maxY - (row + .5) * (maxY - minY) / h - object.y;
     for (let col = 0; col < w; col++) {

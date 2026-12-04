@@ -12,6 +12,7 @@ SCARA Lab mô phỏng một trạm SCARA gắp vật trên băng tải chuyển 
 - Mô tả vùng làm việc theo giới hạn khớp và nhận biết cấu hình kỳ dị bằng Jacobian.
 - Lập quỹ đạo đón vật chuyển động, thỏa giới hạn vị trí, vận tốc, gia tốc và khoảng hở với trụ cản.
 - Quan sát ảnh giả lập, vai trò của q4, tác động của tải và các tín hiệu PID/CTC trên cùng một mô hình.
+- Tự động hóa thao tác nhận dạng, gắp đặt và loại sản phẩm theo lô. Đối chiếu chất lượng phân loại và năng suất của toàn trạm.
 - Kiểm chứng từng khâu bằng mã kiểm thử, đồ thị theo thời gian và dữ liệu CSV.
 
 Kho mã chứa bản mô phỏng web và hướng dẫn chạy cục bộ. Phần **Thông số & kết quả** trên web trình bày cả kết quả đối chiếu từ giai đoạn Simscape Multibody của bài tập lớn.
@@ -30,6 +31,7 @@ Có thể chạy từ terminal bằng `python serve.py`. Để yêu cầu một 
 
 | Muốn trình diễn | Thao tác | Dấu hiệu cần quan sát |
 |---|---|---|
+| Vận hành một lô sản xuất | Trong **Phân loại theo lô**, nhập số lượng và bấm **Chạy sản xuất tự động**. Bật **Có sản phẩm lỗi** để xem trạm tự loại vật. | Trạm tự cấp hàng, đưa hàng đạt vào khay A/B, đẩy vật lỗi vào khay riêng và dừng khi hoàn tất. Bảng kết quả hiển thị **Thời gian lô**, **Năng suất hàng đạt** và **Robot hoạt động**. |
 | Gắp khi băng tải đang chạy | Chọn **Vận hành → Chạy tự động** | Vật tiếp tục dịch chuyển trong pha **Đồng tốc**. Đầu gắp đi cùng vật trước khi nâng. |
 | Thử băng tải quá tải | Chọn **Cấp tự do · 1 giây** rồi nhập nhiều vật và bấm **Thêm sản phẩm** | Quan sát vật được đặt vào khay, hoặc đi qua vùng gắp và tăng bộ đếm bỏ lỡ. |
 | Phân loại nhiều vật cùng lúc | Trong **Phân loại theo lô**, nhập số lượng và bấm **Thử nhiều vật**. Cũng có thể chọn **Nhiều vật cùng lúc** tại mục **Sự cố mô phỏng** rồi bấm **Thử lỗi**. | Chốt mở để cả nhóm qua trong một lượt. Nhiều vật cùng nằm trên băng gắp và robot phân loại lần lượt. Theo dõi số vật vào mỗi khay và số bỏ sót. |
@@ -174,6 +176,16 @@ Trong lúc thử, **Đồng thời vùng gắp** ghi số vật lớn nhất t�
 
 **Chu kỳ robot 1,00 s.** Đồng hồ tính từ lúc robot bắt đầu tiếp cận tới khi về tư thế chờ. Thời gian cấp qua chốt, chờ vật vào tầm gắp và loại vật lỗi nằm ngoài chu kỳ robot. Bước tiếp cận kết thúc ở vận tốc băng. Khi chuyển tới khay, đầu gắp nâng và hạ liên tục trong cùng một chặng. Bộ lập quỹ đạo kiểm tra giới hạn khớp, vận tốc, gia tốc, mô-men, lực và khoảng hở với trụ. Cấu hình 1 giây dùng giới hạn truyền động của mô hình web. Với máy thực, cần đối chiếu mô-men động cơ, tải, khả năng giữ của giác hút và thời gian đóng mở của cơ cấu cấp.
 
+### Vận hành tự động theo lô
+
+Người vận hành nhập số lượng rồi bấm **Chạy sản xuất tự động**. Trạm tự cấp vật hỗn hợp, chụp ảnh phân loại, theo dõi vị trí bằng encoder và xếp lịch gắp theo thứ tự vật sắp ra khỏi tầm gắp. Robot đặt chữ L xanh vào khay A và chữ nhật cam vào khay B. Tay đẩy nhận vật lỗi sau vùng gắp. Trạm dừng khi lô đã đi hết dây chuyền. Khi sự cố làm trạm dừng, bảng trạng thái hiển thị nguyên nhân và chờ người vận hành xác nhận khôi phục.
+
+Bộ lập lịch thay đổi tốc độ băng gắp dựa trên khoảng cách còn lại đến biên vùng gắp và số lượt robot cần để xử lý hàng chờ. Trạm bỏ các khoảng chờ dùng để quan sát cụm ở chế độ **Thử nhiều vật**. Mỗi lượt gắp và đặt vẫn kéo dài 1,00 s trong mô phỏng.
+
+Khi bật **Có sản phẩm lỗi**, cứ vật thứ 8 của lô có màu đỏ ngoài mẫu nhận dạng hợp lệ. Camera xử lý ảnh RGB để loại sản phẩm đó tự động. Có thể mở trực tiếp lô mặc định bằng `?demo=san-xuat`, hoặc dùng `?demo=san-xuat&loi=1` để chạy lô có sản phẩm lỗi.
+
+Bảng kết quả đo **Thời gian lô** từ lúc khởi động đến lúc hết vật, gồm thời gian cấp hàng và xử lý vật lỗi. **Năng suất hàng đạt** bằng số vật vào đúng khay A/B chia cho thời gian của lô, quy đổi ra vật/phút. **Robot hoạt động** cho biết tỷ lệ thời gian robot thực hiện các lượt gắp và đặt. Kiểm tra tổng vật vào A, B, khay lỗi, bỏ lỡ và còn chờ để đối chiếu với số lượng đã cấp. Các số đo được dùng để so sánh hai chế độ với cùng lô hàng.
+
 ## 5. Lập quỹ đạo và chọn nhánh khuỷu
 
 Bộ lập quỹ đạo thử thời điểm chạm trong cửa sổ còn gắp được. Với từng nhánh IK, nó kiểm tra giới hạn khớp, vận tốc, gia tốc, biên kỳ dị $|\sin q_2|\ge0{,}12$ và khoảng hở với trụ. Đường đi được lấy mẫu với bước không quá **4 ms** khi kiểm tra. Khoảng hở yêu cầu là **5 mm**.
@@ -210,6 +222,18 @@ Với cấu hình đã thử, CTC cho RMS thấp hơn ở ca danh định. Khi x
 - Phép thử **Thử nhiều vật** kiểm tra lô 12 vật chia thành hai lượt nhả. Mỗi lượt có 6 vật qua chốt và cùng hiện diện trên băng gắp. Robot thực hiện các lượt 1,00 s và đặt 6 vật vào mỗi khay đạt, bỏ lỡ bằng 0. Lô 2 vật có một vật được đánh dấu lỗi cho kết quả 1 vật vào khay đạt, 1 vật vào khay lỗi và 0 vật bỏ lỡ.
 - Với cấu hình mặc định **CTC, tải 1,5 kg, tay 100%, băng 0,09 m/s**, bài thử ùn tắc giữ đủ 6 vật tại một chốt và còn 12 vật chờ cấp. Sau khi chạy tiếp, trạm cấp lần lượt đủ 18 vật, robot gắp cả 18 với bộ đếm bỏ lỡ bằng 0. Mỗi lượt gắp đo được **1,00 s**.
 - Khi trình diễn, có thể chọn riêng từng loại vật để kiểm tra bộ đếm khay tương ứng. Bấm **Thử tay đẩy** để quan sát việc loại vật lỗi sang khay riêng.
+
+### Đối chiếu vận hành tự động
+
+Kết quả mô phỏng với cùng thiết lập CTC, tải 1,5 kg, băng cấp 0,09 m/s. Hai ca 12 vật dùng cùng lô hàng, gồm 6 chữ L xanh và 6 chữ nhật cam.
+
+| Ca kiểm chứng | Khay A | Khay B | Khay lỗi | Bỏ lỡ | Thời gian lô | Năng suất hàng đạt |
+|---|---:|---:|---:|---:|---:|---:|
+| Thử nhiều vật · 12 vật đạt | 6 | 6 | 0 | 0 | 19,36 s | 37,2 vật/phút |
+| Sản xuất tự động · 12 vật đạt | 6 | 6 | 0 | 0 | 16,59 s | 43,4 vật/phút |
+| Sản xuất tự động · 24 vật, có lỗi | 12 | 9 | 3 | 0 | 30,02 s | 42,0 vật/phút |
+
+Trong ca 24 vật, camera loại vật số 8, 16 và 24. Chỉ khi tay đẩy hoàn tất mới tăng bộ đếm **Khay lỗi**. Cả ba ca kết thúc với **Còn lại = 0**.
 
 ### Phép thử trạm loại sản phẩm lỗi
 

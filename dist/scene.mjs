@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 import { createWorkspaceOverlay } from './workspace-overlay.mjs';
-import { partOutline, sortingTrays } from './vision.mjs';
-import { ENCODER_PITCH, geometry } from './simulation.mjs?v=burst-release';
+import { partOutline, sortingTrays } from './vision.mjs?v=autonomous-line';
+import { ENCODER_PITCH, geometry } from './simulation.mjs?v=autonomous-line';
 
 const TAU = Math.PI * 2;
 const INITIAL_Q = [-1.139, 1.643, 0.030, 0.504];
@@ -777,7 +777,7 @@ export function createScene(canvas) {
       item.part.rotation.y = pose.yaw || 0;
       for (const [shape, body] of Object.entries(item.variants)) {
         body.visible = shape === (pose.shape || 'rectangle');
-        body.material = pose.status === 'rejected' ? materials.red : pose.status === 'missed' ? materials.steel
+        body.material = pose.status === 'rejected' || pose.defective ? materials.red : pose.status === 'missed' ? materials.steel
           : pose.color === 'orange' ? materials.packageOrange : materials.packageCyan;
       }
     };

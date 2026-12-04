@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#142332">
   <title>SCARA Lab · Dây chuyền gắp trên băng tải</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=burst-release">
+  <link rel="stylesheet" href="styles.css?v=autonomous-line">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -99,9 +99,15 @@
             <div class="overfeed-head">
               <h3 id="overfeed-title">Phân loại theo lô</h3>
               <form class="overfeed-form" id="overfeed-form">
-                <label for="overfeed-count">Số vật</label>
-                <input id="overfeed-count" type="number" min="2" max="9007199254740991" step="1" value="12" required>
-                <button type="submit" class="button secondary" id="overfeed-start"><svg aria-hidden="true"><use href="#i-play"/></svg>Thử nhiều vật</button>
+                <div class="overfeed-options">
+                  <label for="overfeed-count">Số vật</label>
+                  <input id="overfeed-count" type="number" min="2" max="9007199254740991" step="1" value="12" required>
+                  <label class="production-option"><input id="production-defects" type="checkbox">Có sản phẩm lỗi</label>
+                </div>
+                <div class="overfeed-actions">
+                  <button type="submit" class="button production-start" id="production-start" aria-controls="overfeed-result"><svg aria-hidden="true"><use href="#i-play"/></svg>Chạy sản xuất tự động</button>
+                  <button type="submit" class="button secondary" id="overfeed-start" aria-controls="overfeed-result">Thử nhiều vật</button>
+                </div>
               </form>
             </div>
             <p class="overfeed-note" id="overfeed-note" role="status" hidden></p>
@@ -117,6 +123,11 @@
                 <div><dt>Bỏ sót</dt><dd id="overfeed-missed">0</dd></div>
                 <div><dt>Còn lại</dt><dd id="overfeed-remaining">0</dd></div>
                 <div class="overfeed-peak"><dt title="Số vật nhiều nhất cùng có trên băng gắp trong lô">Đồng thời vùng gắp</dt><dd id="overfeed-peak">0</dd></div>
+              </dl>
+              <dl class="overfeed-metrics production-metrics" id="production-metrics" hidden>
+                <div><dt title="Thời gian trong mô phỏng, tính từ khi lô bắt đầu cấp hàng">Thời gian lô</dt><dd id="production-elapsed">0,00 s</dd></div>
+                <div><dt title="Số sản phẩm đạt vào khay A và B trên mỗi phút của toàn lô">Năng suất hàng đạt</dt><dd id="production-throughput">0 vật/phút</dd></div>
+                <div><dt title="Tỷ lệ thời gian của chu kỳ robot trên thời gian lô">Robot hoạt động</dt><dd id="production-utilization">0%</dd></div>
               </dl>
             </div>
           </section>
@@ -350,6 +361,6 @@
     </section>
     <footer class="footer"><span>SCARA LAB <span>·</span> Đồ án EE3065</span><span>Đơn vị hiển thị mm, độ và giây · Mô phỏng học tập</span></footer>
   </main>
-  <script type="module" src="app.mjs?v=burst-release"></script>
+  <script type="module" src="app.mjs?v=autonomous-line"></script>
 </body>
 </html>

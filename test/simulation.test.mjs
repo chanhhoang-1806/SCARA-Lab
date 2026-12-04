@@ -514,6 +514,87 @@ test('adding products to an active overfeed test increases the reported batch si
   assert.equal(state.overfeedReport.remaining, 0);
 });
 
+test('automatic production sorts the same batch faster and synchronizes picks to changing belt speeds', () => {
+  const initial = { visionEnabled: true, visionSeed: 3, feedMode: 'buffered' };
+  const count = 12;
+  const demonstration = createSimulation(initial);
+  assert.equal(demonstration.startOverfeedTest(count), true);
+  advance(demonstration, 25);
+  assert.equal(demonstration.state.batchComplete, true);
+
+  const sim = createSimulation(initial);
+  const { state } = sim;
+  assert.equal(sim.startProduction(0), false);
+  assert.equal(sim.startProduction(count), true);
+  assert.equal(sim.startProduction(count), false);
+  assert.equal(state.productionMode, true);
+
+  const durationsByItem = new Map();
+  const trackingSpeeds = new Set();
+  for (let i = 0; i < 3000 && state.running; i += 1) {
+    if (state.captureTime !== null) durationsByItem.set(state.object.id, state.duration);
+    if (state.phase === 'tracking') {
+      const { pickBeltSpeed, referenceDq } = state;
+      const [xRow] = jacobian(state.referenceQ);
+      const velocity = xRow.reduce((sum, entry, axis) => sum + entry * referenceDq[axis], 0);
+      close(velocity, -pickBeltSpeed, 0.001);
+      assert.ok(pickBeltSpeed > 0 && pickBeltSpeed <= state.beltSpeed);
+      trackingSpeeds.add(pickBeltSpeed.toFixed(6));
+    }
+    sim.tick(.01);
+  }
+
+  assert.equal(state.fault, null);
+  assert.equal(state.batchComplete, true);
+  assert.equal(state.overfeedPhase, 'complete');
+  assert.deepEqual([...durationsByItem.values()], Array(count).fill(FAST_CYCLE_TIME));
+  assert.ok(trackingSpeeds.size > 1);
+
+  const report = state.overfeedReport;
+  assert.equal(report.mode, 'production');
+  assert.equal(report.requested, count);
+  assert.equal(report.placed, count);
+  assert.deepEqual([report.cyan, report.orange, report.ejected, report.missed, report.remaining], [6, 6, 0, 0, 0]);
+  assert.ok(report.elapsed < demonstration.state.elapsed);
+  close(report.elapsed, state.elapsed);
+  close(report.goodPerMinute, 60 * count / report.elapsed);
+  close(report.utilization, count * FAST_CYCLE_TIME / report.elapsed, 0.005);
+});
+
+test('production identifies prepared defects from the camera and ejects them without operator injection', () => {
+  const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'buffered' });
+  const { state } = sim;
+  const count = 24;
+  assert.equal(sim.startProduction(count, { defects: true }), true);
+
+  const rejectedByCamera = new Set();
+  const ejected = new Set();
+  const picked = new Set();
+  for (let i = 0; i < 10000 && state.running; i += 1) {
+    sim.tick(.01);
+    for (const item of state.beltItems) {
+      if (item.status === 'rejected' && item.camera?.accepted === false) rejectedByCamera.add(item.id);
+    }
+    if (state.rejectTrayItem) ejected.add(state.rejectTrayItem.id);
+    if (state.vacuumOn) picked.add(state.object.id);
+  }
+
+  assert.equal(state.fault, null);
+  assert.equal(state.batchComplete, true);
+  assert.deepEqual([...rejectedByCamera].sort((a, b) => a - b), [8, 16, 24]);
+  assert.deepEqual([...ejected].sort((a, b) => a - b), [8, 16, 24]);
+  assert.ok([...ejected].every(id => !picked.has(id)));
+
+  const report = state.overfeedReport;
+  assert.equal(report.mode, 'production');
+  assert.equal(report.defectsEnabled, true);
+  assert.equal(report.requested, count);
+  assert.equal(report.released, count);
+  assert.deepEqual([report.cyan, report.orange, report.ejected, report.missed, report.remaining], [12, 9, 3, 0, 0]);
+  assert.equal(report.placed, picked.size);
+  close(report.goodPerMinute, 60 * report.placed / report.elapsed);
+});
+
 test('a blocked buffer retains its products until the obstacle layout is corrected', () => {
   const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'buffered' });
   const { state } = sim;

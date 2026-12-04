@@ -77,7 +77,7 @@ h1 { font-size: clamp(2.1rem, 3.35vw, 3.25rem); line-height: 1.04; letter-spacin
   background: #f2f6f5;
   container: overfeed / inline-size;
 }
-.overfeed-head, .overfeed-form {
+.overfeed-head, .overfeed-form, .overfeed-options, .overfeed-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -86,8 +86,8 @@ h1 { font-size: clamp(2.1rem, 3.35vw, 3.25rem); line-height: 1.04; letter-spacin
 .overfeed-head { justify-content: space-between; }
 .overfeed-head h3 { margin: 0; font-size: .91rem; line-height: 1.25; }
 .overfeed-form label { font-size: .8rem; font-weight: 650; }
-.overfeed-form input {
-  width: 4rem;
+.overfeed-form input[type="number"] {
+  width: 4.5rem;
   min-height: 34px;
   padding: 4px 7px;
   border: 1px solid #b8c8cc;
@@ -96,6 +96,25 @@ h1 { font-size: clamp(2.1rem, 3.35vw, 3.25rem); line-height: 1.04; letter-spacin
   background: #fff;
   font-variant-numeric: tabular-nums;
 }
+.overfeed-form .production-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #355261;
+}
+.production-option input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: #186657;
+}
+.overfeed-form .production-start {
+  min-height: 34px;
+  border-color: #155544;
+  color: #fff;
+  background: #196554;
+}
+.overfeed-form .production-start:hover:not(:disabled) { background: #134d40; }
 .overfeed-form .button.secondary {
   min-height: 34px;
   border-color: #9fbdb9;
@@ -142,6 +161,9 @@ h1 { font-size: clamp(2.1rem, 3.35vw, 3.25rem); line-height: 1.04; letter-spacin
 @container overfeed (min-width: 29rem) {
   .overfeed-metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
+.production-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.production-metrics > div { border-color: #b4d7cd; background: #edf7f3; }
+.production-metrics dd { color: #155544; }
 .view-stage { position: relative; flex: 1 0 388px; min-height: 385px; overflow: hidden; isolation: isolate; background: radial-gradient(ellipse at 50% 55%,#29475e,#111d2b 73%); }
 .view-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; cursor: grab; touch-action: none; }
 .view-stage canvas:active { cursor: grabbing; }

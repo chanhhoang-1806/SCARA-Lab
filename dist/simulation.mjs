@@ -1,7 +1,7 @@
 import { obstacleClearance } from './collision.mjs';
 import { sampleSCurve } from './trajectory.mjs';
 import { cameraScanX, cameraCalibration, workpieceFeedX, generateWorkpiece, renderCameraFrame, analyzeCameraFrame,
-  orientationError, partOutline, sortingTrays } from './vision.mjs?v=buffered-cycle';
+  orientationError, partOutline, sortingTrays } from './vision.mjs?v=autonomous-line';
 
 const ZERO = Object.freeze([0, 0, 0, 0]);
 const RAD = Math.PI / 180;
@@ -34,6 +34,8 @@ const OVERFEED_PICK_DELAY = 0.38;
 // Let the whole released batch advance without reaching the outlet before the arm can sort it.
 const OVERFEED_PICK_SPEED = 0.006;
 const OVERFEED_RELEASE_CLEARANCE = 0.009;
+const PRODUCTION_PICK_MARGIN = 0.022;
+const PRODUCTION_DEFECT_INTERVAL = 8;
 const GUIDED_YAW_LIMIT = 35;
 export const FAST_CYCLE_TIME = 1;
 export const FAST_TRACK_TIME = 0.10;
@@ -564,6 +566,7 @@ export function createSimulation(initial = {}) {
     bufferPusher: 0, bufferPusherY: objectStart[1], bufferReleased: 0,
     overfeedPhase: null,
     get overfeedReport() { return overfeed?.result ?? (overfeed ? summarizeOverfeed() : null); },
+    get productionMode() { return overfeed?.production === true; },
     get overfeedPickCount() {
       if (!isOverfeedActive()) return 0;
       return this.beltItems.filter(pastBufferGate).length + Number(!captured && pastBufferGate(this.object));
@@ -575,7 +578,7 @@ export function createSimulation(initial = {}) {
         return elapsed >= BUFFER_GATE_TIME && elapsed < BUFFER_GATE_TIME + duration ? this.beltSpeed : 0;
       }
       if (this.overfeedPhase === 'sorting' && (this.beltItems.some(waitingForOverfeedPick)
-          || (!captured && waitingForOverfeedPick(this.object)))) return OVERFEED_PICK_SPEED;
+          || (!captured && waitingForOverfeedPick(this.object)))) return overfeed.pickSpeed;
       return this.beltSpeed;
     },
     get pickBeltTravel() { return isOverfeedActive() || (overfeed && this.batchComplete)
@@ -780,18 +783,33 @@ export function createSimulation(initial = {}) {
     const current = overfeedCounters();
     const counts = Object.fromEntries(Object.keys(baseline).map(key => [key, current[key] - baseline[key]]));
     const remaining = requested - counts.placed - counts.ejected - counts.missed;
-    return { requested, ...counts, remaining, peakBuffer, peakPick, lastReleasedGroup, releaseGroups };
+    const report = { requested, ...counts, remaining, peakBuffer, peakPick, lastReleasedGroup, releaseGroups };
+    if (!overfeed.production) return report;
+    const elapsed = state.elapsed - overfeed.startTime;
+    return { ...report, mode: 'production', defectsEnabled: overfeed.defects, elapsed,
+      goodPerMinute: elapsed > EPS ? 60 * counts.placed / elapsed : 0,
+      utilization: elapsed > EPS ? clamp(overfeed.robotActiveTime / elapsed, 0, 1) : 0 };
   }
 
-  function startOverfeedTest(count = 12) {
+  function startGroupBatch(count, production, defects) {
     if (!Number.isSafeInteger(count) || count < 2 || state.feedMode !== 'buffered' || !state.visionEnabled
         || state.fault || state.running || (started && !state.batchComplete)) return false;
     overfeed = { requested: 0, baseline: overfeedCounters(), peakBuffer: 0, peakPick: 0,
       lastReleasedGroup: 0, releaseGroups: 0, pickBeltTravel: 0, packedSince: null, motion: null,
-      pickFrom: 0, firstPartId: state.liveFeed ? nextPartId : state.workpiece.id, result: null };
+      pickFrom: 0, pickSpeed: OVERFEED_PICK_SPEED, firstPartId: state.liveFeed ? nextPartId : state.workpiece.id, result: null,
+      production, defects, startTime: state.elapsed, robotActiveTime: 0 };
     state.overfeedPhase = 'filling';
-    log('overfeed', 'Bắt đầu phép thử phân loại ' + count + ' sản phẩm đến dồn dập.');
+    log('overfeed', production ? 'Bắt đầu lệnh sản xuất tự động ' + count + ' sản phẩm.'
+      : 'Bắt đầu phép thử phân loại ' + count + ' sản phẩm đến dồn dập.');
     return addProducts(count);
+  }
+
+  function startOverfeedTest(count = 12) {
+    return startGroupBatch(count, false, false);
+  }
+
+  function startProduction(count = 12, { defects = false } = {}) {
+    return typeof defects === 'boolean' && startGroupBatch(count, true, defects);
   }
 
   function advanceOverfeedTest() {
@@ -808,8 +826,10 @@ export function createSimulation(initial = {}) {
       overfeed.packedSince = null;
       return;
     }
-    overfeed.packedSince ??= state.elapsed;
-    if (state.elapsed - overfeed.packedSince < OVERFEED_HOLD_TIME - EPS) return;
+    if (!overfeed.production) {
+      overfeed.packedSince ??= state.elapsed;
+      if (state.elapsed - overfeed.packedSince < OVERFEED_HOLD_TIME - EPS) return;
+    }
     const items = state.beltItems.filter(inBufferedZone).map(item => ({ item, startX: item.x }));
     const lastEdge = Math.max(...items.map(({ item }) => item.x + item.bufferTail));
     const travel = lastEdge - (BUFFER_STOP_X - OVERFEED_RELEASE_CLEARANCE);
@@ -848,7 +868,8 @@ export function createSimulation(initial = {}) {
     overfeed.releaseGroups += 1;
     overfeed.peakPick = Math.max(overfeed.peakPick, state.overfeedPickCount);
     overfeed.motion = null;
-    overfeed.pickFrom = state.elapsed + OVERFEED_PICK_DELAY;
+    overfeed.pickSpeed = OVERFEED_PICK_SPEED;
+    overfeed.pickFrom = state.elapsed + (overfeed.production ? 0 : OVERFEED_PICK_DELAY);
     state.overfeedPhase = 'sorting';
     log('overfeedRelease', 'Đã nhả đồng thời ' + groupSize + ' sản phẩm vào vùng gắp.');
   }
@@ -858,7 +879,8 @@ export function createSimulation(initial = {}) {
     overfeed.result = Object.freeze(summarizeOverfeed());
     state.overfeedPhase = 'complete';
     const { requested, placed, ejected, missed, remaining } = overfeed.result;
-    log('overfeedComplete', 'Kết thúc phép thử với ' + placed + '/' + requested + ' vật vào khay phân loại, '
+    const label = overfeed.production ? 'Hoàn tất lệnh sản xuất với ' : 'Kết thúc phép thử với ';
+    log('overfeedComplete', label + placed + '/' + requested + ' vật vào khay phân loại, '
       + ejected + ' vật vào khay loại, ' + missed + ' vật bỏ lỡ và ' + remaining + ' vật chưa xác nhận.',
     missed === 0 && remaining === 0 ? 'success' : 'warn');
   }
@@ -892,6 +914,9 @@ export function createSimulation(initial = {}) {
       ? ((nextPartId - overfeed.firstPartId) % 2 === 0 ? sortingTrays.cyan.shape : sortingTrays.orange.shape)
       : state.visionShape;
     const item = makeWorkpiece(nextPartId, state, buffered ? GUIDED_YAW_LIMIT : undefined, shape);
+    if (testFeeding && overfeed.defects && (nextPartId - overfeed.firstPartId + 1) % PRODUCTION_DEFECT_INTERVAL === 0) {
+      item.defective = true;
+    }
     item.x = x;
     if (buffered) {
       const row = state.beltItems.filter(part => queuedForBuffer(part) && part.bufferLane === lane);
@@ -1033,7 +1058,7 @@ export function createSimulation(initial = {}) {
     updateTelemetry(resting(state.q));
   }
 
-  function prepareFeedPick(item, x) {
+  function prepareFeedPick(item, x, conveyorSpeed = item.bulkReleased ? OVERFEED_PICK_SPEED : state.beltSpeed) {
     const heldTravel = item.heldTravel ?? 0;
     const bulk = Boolean(item.bulkReleased);
     const encoder = bulk ? state.pickEncoder : state.encoder;
@@ -1048,7 +1073,6 @@ export function createSimulation(initial = {}) {
     const placePose = state.visionEnabled ? sortingTrays[camera.color].pose : place;
     const settings = { ...state, pickPose, placePose };
     const baseSpeed = state.pendingArmSpeed ?? state.baseArmSpeed;
-    const conveyorSpeed = bulk ? OVERFEED_PICK_SPEED : state.beltSpeed;
     let next = planProduct(baseSpeed, settings, conveyorSpeed);
     if (state.pendingArmSpeed !== null) {
       if (next.plan) state.baseArmSpeed = baseSpeed;
@@ -1098,7 +1122,23 @@ export function createSimulation(initial = {}) {
     const ready = state.beltItems.filter(waitingForOverfeedPick).sort((a, b) => a.x - b.x || a.id - b.id);
     const item = ready[0];
     if (!item) return;
-    const pick = prepareFeedPick(item, item.retryHeld ? item.x : undefined);
+    const retryX = item.retryHeld ? item.x : undefined;
+    let pick;
+    if (overfeed.production) {
+      // Respect the last safe interception time for each waiting part, not just the next pick.
+      const speed = ready.reduce((limit, part, index) => Math.min(limit,
+        (part.x - PICK_EXIT_X - PRODUCTION_PICK_MARGIN) / (index * FAST_CYCLE_TIME + FAST_MAX_TOUCH + FAST_TRACK_TIME)),
+      state.beltSpeed);
+      const speeds = [...new Set([Math.max(OVERFEED_PICK_SPEED, speed),
+        Math.max(OVERFEED_PICK_SPEED, speed * .65), OVERFEED_PICK_SPEED])];
+      for (const candidateSpeed of speeds) {
+        pick = prepareFeedPick(item, retryX, candidateSpeed);
+        if (pick.next.plan) {
+          overfeed.pickSpeed = candidateSpeed;
+          break;
+        }
+      }
+    } else pick = prepareFeedPick(item, retryX);
     if (!pick.next.plan) {
       state.planning = pick.next.planning;
       trip('buffer');
@@ -1477,7 +1517,7 @@ export function createSimulation(initial = {}) {
           advanceOverfeedTest();
           scheduleProduct();
           if (!state.running) break;
-        }
+        } else if (isOverfeedActive() && overfeed.production && captured) advanceOverfeedTest();
       } else if (state.time >= state.duration - EPS && !nextCycle()) break;
       const nextEdge = plan?.edges.find((time) => time > state.time + EPS)
         ?? (state.phase === 'feeding' ? Infinity : state.duration);
@@ -1500,6 +1540,7 @@ export function createSimulation(initial = {}) {
         }
       }
       if (state.phase !== 'feeding') state.time += h;
+      if (plan && isOverfeedActive() && overfeed.production) overfeed.robotActiveTime += h;
       state.elapsed += h;
       const displacement = beltDirection * state.beltSpeed * h;
       const pickDisplacement = beltDirection * state.pickBeltSpeed * h;
@@ -1701,6 +1742,6 @@ export function createSimulation(initial = {}) {
   }
 
   reset();
-  return { state, tick, start, startAutoFeed, fillBufferForDemo, startOverfeedTest,
+  return { state, tick, start, startAutoFeed, fillBufferForDemo, startOverfeedTest, startProduction,
     pause, reset, configure, addProducts, inject, clearFault, jog };
 }
