@@ -4,7 +4,7 @@
 
 [**Tải SCARA Lab để chạy bằng Python**](https://github.com/chanhhoang-1806/SCARA-Lab/archive/refs/heads/main.zip)
 
-SCARA Lab mô phỏng một trạm gắp vật trên **băng tải luôn chuyển động trong chu kỳ tự động**. Robot dùng ảnh nhìn từ trên để nhận biết tâm, góc và màu của vật. Encoder cập nhật vị trí dọc băng tải. Đầu gắp tiếp cận, đồng tốc với vật, nâng lên, rồi dùng khớp cổ tay q4 để đặt vật đúng hướng vào khay theo loại.
+SCARA Lab mô phỏng một trạm SCARA gắp vật trên băng tải chuyển động. Camera nhìn từ trên để nhận biết tâm, góc và màu của vật. Encoder cập nhật vị trí dọc băng tải. Chế độ có vùng đệm giữ vật trước một chốt rồi cấp từng chiếc sang vùng gắp. Đầu gắp tiếp cận, đồng tốc, nâng vật và dùng khớp cổ tay q4 để đặt đúng hướng vào khay theo loại. Một lượt gắp trong mô phỏng kéo dài **1,00 s**.
 
 ## 1. Mục tiêu bài tập lớn
 
@@ -23,7 +23,7 @@ Trên Windows cần **Python 3.9 trở lên** và trình duyệt hỗ trợ WebG
 1. Tải **Code → Download ZIP**, sau đó **giải nén toàn bộ** dự án.
 2. Trong thư mục đã giải nén, bấm đúp **`Start-SCARA.bat`**. Giữ cửa sổ lệnh mở trong khi sử dụng.
 3. Trang tự mở tại địa chỉ được in sau `SCARA Lab:`. Máy chủ thử cổng 8082, rồi 8765, rồi chọn cổng trống nếu cần. Nếu trình duyệt chưa mở, sao chép đúng địa chỉ mà cửa sổ lệnh in ra. Sau khi đóng cửa sổ lệnh, chạy lại `Start-SCARA.bat` để mở phiên mới.
-4. Bấm **Chạy tự động**. Mở **Nhận dạng & cổ tay q4** để xem tâm ảnh, góc vật, màu, hướng đầu gắp và số vật trong mỗi khay.
+4. Bấm **Chạy tự động** để lần lượt cấp vật, hoặc nhập số lượng rồi bấm **Thêm sản phẩm** để chạy một lô. Mở **Nhận dạng & cổ tay q4** để xem tâm ảnh, góc vật, màu, hướng đầu gắp và số vật trong mỗi khay.
 5. Dùng **Tạm dừng** để quan sát một pha cụ thể hoặc **Đặt lại mô phỏng** trước khi đổi tốc độ băng, loại vật, tải hay bố trí trụ.
 
 Có thể chạy từ terminal bằng `python serve.py`. Để yêu cầu một cổng cụ thể, dùng `python serve.py 8083`. Nhấn **Ctrl+C** trong cửa sổ máy chủ để dừng. Địa chỉ `127.0.0.1` là địa chỉ trên máy của người đang chạy mô phỏng.
@@ -31,8 +31,8 @@ Có thể chạy từ terminal bằng `python serve.py`. Để yêu cầu một 
 | Muốn trình diễn | Thao tác | Dấu hiệu cần quan sát |
 |---|---|---|
 | Gắp khi băng tải đang chạy | Chọn **Vận hành → Chạy tự động** | Vật tiếp tục dịch chuyển trong pha **Đồng tốc**. Đầu gắp đi cùng vật trước khi nâng. |
-| Thử băng tải quá tải | Bấm **Thêm sản phẩm** nhiều lần hoặc nhập một số lượng lớn | Các vật chạy đồng thời trên băng. Robot tăng tốc ở lượt kế tiếp và thống kê vật bỏ lỡ lượt gắp. |
-| Lấp đầy vùng đệm | Chọn **Có vùng đệm · 3 giây** và bấm **Thử ùn tắc** để cấp 18 vật | Mô phỏng tạm dừng khi đoạn chờ có đủ 6 vật xếp thành hai hàng so le. Bấm **Chạy tiếp** để quan sát robot nhận lần lượt từng vật. |
+| Thử băng tải quá tải | Chọn **Cấp tự do · 1 giây** rồi nhập nhiều vật và bấm **Thêm sản phẩm** | Quan sát vật được đặt vào khay, hoặc đi qua vùng gắp và tăng bộ đếm bỏ lỡ. |
+| Lấp đầy vùng đệm | Chọn **Có vùng đệm · 1 giây** và bấm **Thử ùn tắc** để cấp 18 vật | Mô phỏng tạm dừng khi 6 vật dồn trước chốt. Bấm **Chạy tiếp** và theo dõi **Cảm biến có vật**, **Đang cấp 1 vật** và số vật đã qua chốt. |
 | Phân loại hai sản phẩm | Chọn **Hỗn hợp hai loại** tại mục **Vật gắp** | Chữ L xanh vào A, chữ nhật cam vào B. Hai bộ đếm tăng riêng. |
 | Căn hướng bằng q4 | Chọn **Chữ L xanh · Khay A** hoặc **Chữ nhật cam · Khay B** | Xem góc vật trên ảnh, hướng đầu gắp và sai số góc khi thả. **Đổi lô vật** để thử góc khác. |
 | Kiểm tra vùng làm việc | Bật **Vùng làm việc** hoặc chọn góc nhìn **Từ trên** | Thấy lỗ quanh đế, biên xa và phần vùng khuyết phía sau. |
@@ -117,19 +117,23 @@ Trong giới hạn J2 của bài, kỳ dị xảy ra khi $q_2=0$. Ở tư thế 
 ```mermaid
 flowchart LR
     A["Ảnh nhìn từ trên"] --> B["Tâm, góc, hình dạng, màu"]
-    B --> C{"Đúng loại sản phẩm?"}
+    B --> P{"Có vùng đệm?"}
+    P -->|"Có"| Q["Cảm biến chốt báo có vật"]
+    Q --> R["Tay đẩy cấp một vật khi robot sẵn sàng"]
+    R --> C{"Sản phẩm đạt?"}
+    P -->|"Không"| C
     C -->|"Có"| D["Encoder cập nhật X"]
     C -->|"Không"| E["Băng tải đưa vật đến tay đẩy"]
     E --> J["Đẩy ngang vào khay lỗi"]
     D --> F["Chọn nhánh IK và đón vật"]
-    F --> G["Đồng tốc 0,30 s rồi nâng"]
+    F --> G["Đồng tốc rồi nâng"]
     G --> H["Căn hướng bằng q4"]
     H --> I["Thả vào khay A hoặc B"]
 ```
 
 1. **Đo vật.** Khi thêm nhiều vật, camera nhận dạng từng vật lúc vật đi qua điểm quét. Ảnh RGB tổng hợp có kích thước **240 × 200 pixel** khi cấp tự do và **240 × 250 pixel** với vùng đệm hai hàng. Tỷ lệ là **0,5 mm/pixel**. Thuật toán tách vùng theo màu, chọn miền liên thông lớn nhất, rồi tính tâm và trục chính bằng mômen diện tích. Mômen bậc ba phân biệt hai hướng đối nhau của chữ L. Chữ nhật được xét theo đối xứng 180°.
-2. **Cập nhật vị trí.** Chốt tọa độ và mốc encoder khi chụp ảnh. Bộ đếm $n$ tăng từ 0 theo quãng đường băng đã đi. Với mốc $n_0$ và độ phân giải $p_e=0{,}1\ \mathrm{mm/xung}$, tọa độ dọc băng ước lượng là $x=x_\mathrm{ảnh}-(n-n_0)p_e$ vì băng chạy theo −X. Ảnh cung cấp Y và yaw. Vật đạt được đưa vào hàng đợi gắp.
-3. **Đón và đồng tốc.** Lập quỹ đạo tới điểm chạm dự đoán. Trong cửa sổ **0,30 s**, tham chiếu đầu gắp đi theo vật với cùng vận tốc dọc X. Mô hình kiểm tra sai số khoảng cách dưới 4 mm và sai số vận tốc tương đối dưới 35 mm/s tại lúc xác nhận gắp. Khi bật nhận dạng, còn kiểm tra sai số hướng dưới 3°.
+2. **Cập nhật vị trí.** Chốt tọa độ và mốc encoder khi chụp ảnh hoặc khi vật ra khỏi vùng đệm. Bộ đếm $n$ tăng theo quãng đường băng đã đi. Với mốc $n_0$, tọa độ $x_0$ và độ phân giải $p_e=0{,}1\ \mathrm{mm/xung}$, tọa độ dọc băng ước lượng là $x=x_0-(n-n_0)p_e$ vì băng chạy theo −X. Ảnh cung cấp Y và yaw.
+3. **Đón và đồng tốc.** Lập quỹ đạo tới điểm chạm dự đoán. Trong lượt 1 giây, đầu gắp đồng tốc với vật trong **0,10 s** trước khi nâng. Mô hình kiểm tra sai số khoảng cách dưới 4 mm và sai số vận tốc tương đối dưới 35 mm/s tại lúc xác nhận gắp. Khi bật nhận dạng, còn kiểm tra sai số hướng dưới 3°.
 4. **Nâng, căn hướng và thả.** Giữ độ lệch của vật so với đầu gắp trong suốt quá trình mang. Khi gắp, $\psi$ bám góc từ ảnh. Khi đặt, $\psi$ được đưa về hướng chuẩn **0°** của khay. Trong chế độ nhận dạng, bộ đếm chỉ tăng khi sai lệch đặt không vượt **4 mm và 3°**.
 
 | Khay | Vật hợp lệ | Tâm đặt TCP trong hệ đế (X, Y, Z) |
@@ -145,23 +149,21 @@ Khi camera đánh dấu sản phẩm lỗi, vật chuyển đỏ trong cảnh 3D
 
 Cảnh 3D đánh dấu đường viền riêng trên mỗi khay và hiển thị vật vừa đặt gần nhất của khay đó.
 
-Băng tải mặc định chạy **0,09 m/s** theo −X. Có thể chỉnh tốc độ từ **0,05 đến 0,14 m/s** ở trạng thái sẵn sàng. Tốc độ cánh tay cơ sở **80–125%** điều chỉnh lập quỹ đạo của robot. Nếu đổi khi đang chạy, giá trị mới áp dụng từ lượt kế tiếp. Vận tốc băng và thời gian bám 0,30 s vẫn theo thông số riêng. Trong chế độ **gắp cơ bản**, cấu hình danh định có các mốc chạm **2,69 s**, xác nhận gắp **2,99 s** và nhả **5,60 s**. Khi bật nhận dạng, các mốc thay đổi theo vị trí, hướng và khay đích.
+Băng tải mặc định chạy **0,09 m/s** theo −X. Có thể chỉnh tốc độ từ **0,05 đến 0,14 m/s** ở trạng thái sẵn sàng. Núm **Tốc độ cánh tay cơ sở** từ **80–125%** điều chỉnh thời gian các chặng trong lượt gắp. Nếu đổi khi đang chạy, giá trị mới áp dụng từ lượt kế tiếp.
 
-**Thêm sản phẩm trực tiếp.** Bấm **Thêm sản phẩm** để đưa vật vào đầu băng và khởi động trạm nếu đang sẵn sàng. Mỗi lần bấm thêm một vật theo mặc định. Có thể nhập số lớn hơn hoặc bấm thêm khi đang chạy. Đầu cấp giữ khoảng cách tâm tối thiểu **60 mm** giữa hai vật liên tiếp, nên yêu cầu đến dồn dập sẽ được cấp ngay khi có khoảng trống. Các vật trên băng tiếp tục chạy trong lúc robot gắp và thả vật khác.
+**Thêm sản phẩm trực tiếp.** Bấm **Thêm sản phẩm** để cấp số lượng đã nhập và khởi động trạm nếu đang sẵn sàng. Có thể bấm thêm khi đang chạy. Vật được đưa lên đầu băng ngay khi còn chỗ. Những vật còn lại chờ cấp theo thứ tự yêu cầu.
 
-Chọn **Cấp tự do · 3 giây** và bấm **Chạy tự động** hoặc **Thêm sản phẩm** để chạy lô theo số lượng đã nhập. Robot ưu tiên vật đã nhận dạng đến trước và lập quỹ đạo dựa trên vị trí vật do encoder cập nhật. Mỗi lượt gắp đã lập quỹ đạo kéo dài **3,00 s** từ khi tiếp cận đến khi trở về tư thế chờ, trong đó có **0,30 s** đồng tốc. Thời gian đợi vật đến đủ gần được tính riêng. Băng chạy liên tục trong suốt lô. Vật đi qua vùng gắp trước khi có quỹ đạo 3 giây hợp lệ chuyển **màu xám**, tăng bộ đếm **Bỏ lỡ lượt gắp** rồi trôi tới đầu ra. Vật bị camera đánh dấu lỗi có màu đỏ và bộ đếm riêng. Băng dừng khi đã xử lý các vật được thêm và đầu ra đã thông. **Đặt lại mô phỏng** xóa lô đang chạy và cho phép đổi chế độ cấp.
+**Cấp tự do.** Robot ưu tiên vật đã nhận dạng đến trước và lập quỹ đạo dựa trên vị trí từ encoder. Băng chạy liên tục trong lô. Vật đi hết cửa sổ gắp trước khi robot đón được chuyển **màu xám** và tăng bộ đếm **Bỏ lỡ lượt gắp**. Vật bị camera đánh dấu lỗi có màu đỏ và bộ đếm riêng. **Đặt lại mô phỏng** xóa lô hiện tại và cho phép đổi chế độ cấp.
 
 Trước mỗi lượt gắp, hệ thống cộng số vật còn có thể gắp trên băng và số vật chờ khoảng trống ở đầu cấp. Với **3–5 vật**, tốc độ tăng **10 điểm phần trăm**. Từ **6 vật** trở lên, tốc độ tăng **25 điểm phần trăm**, tối đa **125%**. Khi còn **1–2 vật**, robot dùng tốc độ cơ sở.
 
-**Vùng đệm và chu kỳ 3 giây.** Đoạn chờ **dài 145 mm** chứa **6 vật** trên cùng mặt băng, xếp thành **hai hàng so le**, mỗi hàng ba vật. Trong cùng một hàng, tâm hai vật liên tiếp cách nhau 60 mm theo chiều băng. Hai tấm chặn giữ tâm vật đầu hàng lần lượt tại X = 385 và 394 mm. Bấm **Xem cận cảnh** để thấy vật xếp hàng với các góc xoay khác nhau. Khi robot sẵn sàng và có quỹ đạo, một vật đầu hàng được nhả vào vùng gắp. Nếu bố trí trụ chặn đường gắp, hệ thống giữ vật lại. Nếu giác hút mất áp trước khi nhấc vật, hệ thống giữ vật để gắp lại sau khi khôi phục.
+**Cấp có vùng đệm.** Đoạn chờ **dài 145 mm** chứa tối đa **6 vật**. Bấm **Xem cận cảnh** để thấy cụm vật dồn sát, so le và xoay lệch trước **một tấm chặn trong suốt**. Cảm biến tại chốt báo có vật đầu hàng. Khi robot rảnh và vùng nhận còn trống, hệ thống giữ phần hàng phía sau, hạ chốt và cho một hành trình tay đẩy đưa đúng một vật sang băng gắp. Sau đó chốt nâng lên, tay đẩy thu về và vật kế tiếp tiến tới cảm biến. Camera phân loại vật, còn cảm biến ở chốt xác nhận sự hiện diện. Sản phẩm lỗi đã qua chốt tiếp tục tới tay đẩy loại ở cuối băng. Nếu bố trí trụ chặn đường gắp hoặc mất áp hút, hệ thống giữ vật đạt để xử lý sau khi khôi phục.
 
-**Vật trong vùng đệm** đếm số vật đạt đang ở đoạn chờ so với sức chứa 6. **Hàng chờ gắp** hiển thị mỗi sản phẩm đang chờ trong lô theo thứ tự nhả. Ô vàng là vật đã lên băng tải. Các ô còn lại là vật hệ thống giữ ở đầu cấp để đưa lên băng khi có chỗ. Số ô giảm khi vật đầu hàng đi vào lượt gắp hoặc camera phát hiện sản phẩm lỗi. Với lô dài, dùng nút mũi tên để xem tiếp các ô chờ.
+**Vật trong vùng đệm** đếm số sản phẩm đang ở đoạn chờ so với sức chứa 6. **Hàng chờ gắp** phân biệt vật đã lên băng và vật đang chờ cấp. Vật đã lên băng được đánh dấu bằng ô màu. Tín hiệu cảm biến, trạng thái tay đẩy và bộ đếm **Đã cấp qua chốt** cho biết kết quả từng lần cấp. Với lô dài, dùng nút mũi tên để xem tiếp các ô chờ.
 
-**Thử ùn tắc** thêm 18 vật và mở góc cận cảnh. Khi cả hai hàng đã đầy và còn vật chờ cấp, vùng đệm chuyển đỏ. Mô phỏng tạm dừng khi robot đang giữ một vật và vùng đệm đầy. Bấm **Chạy tiếp** để quan sát vật đầu hàng đi vào vùng gắp sau khi robot kết thúc lượt hiện tại.
+**Thử ùn tắc** thêm 18 vật và mở góc cận cảnh. Vùng đệm chuyển đỏ khi 6 vật đã dồn trước chốt và mô phỏng tạm dừng. Bấm **Chạy tiếp** để xem tay đẩy đưa vật đầu hàng qua chốt. Có thể mở trực tiếp cảnh này bằng cách thêm `?demo=un-tac#buffer` vào địa chỉ mô phỏng.
 
-Mỗi hàng có tấm chặn trong suốt riêng. Tấm nhô lên khi có vật đến vị trí chờ và hạ xuống dưới mặt băng để nhả vật. Giao diện hiển thị trạng thái từng tấm chặn bên cạnh hàng chờ.
-
-Quỹ đạo rút gọn ghép chuyển động ngang và đứng. Bước tiếp cận kết thúc ở vận tốc băng. Khi chuyển tới khay, đầu gắp nâng và hạ liên tục trong cùng một chặng. Bộ lập quỹ đạo chỉ chấp nhận chu kỳ **3,00 s** khi quỹ đạo đạt giới hạn vị trí, vận tốc, gia tốc, mô-men hoặc lực và khoảng hở. Vùng đệm có thể kéo dài lượt gắp khi cấu hình cần thêm thời gian. Khi chọn **S-curve** ở chế độ cấp tự do, đoạn trở về tư thế chờ dùng S-curve và các đoạn nối với pha bám băng dùng đa thức bậc năm.
+**Chu kỳ robot 1,00 s.** Đồng hồ tính từ lúc robot bắt đầu tiếp cận tới khi về tư thế chờ. Thời gian cấp qua chốt, chờ vật vào tầm gắp và loại vật lỗi nằm ngoài chu kỳ robot. Bước tiếp cận kết thúc ở vận tốc băng. Khi chuyển tới khay, đầu gắp nâng và hạ liên tục trong cùng một chặng. Bộ lập quỹ đạo kiểm tra giới hạn khớp, vận tốc, gia tốc, mô-men, lực và khoảng hở với trụ. Cấu hình 1 giây dùng giới hạn truyền động của mô hình web. Với máy thực, cần đối chiếu mô-men động cơ, tải, khả năng giữ của giác hút và thời gian đóng mở của cơ cấu cấp.
 
 ## 5. Lập quỹ đạo và chọn nhánh khuỷu
 
@@ -195,15 +197,15 @@ Với cấu hình đã thử, CTC cho RMS thấp hơn ở ca danh định. Khi x
 
 ## 7. Kiểm chứng bản web
 
-- `node --test` chạy **35 kiểm thử**, bao gồm FK/IK, đồng tốc, giới hạn chuyển động, nhận dạng ảnh hai hàng, tay đẩy loại sản phẩm lỗi, vùng đệm chống bỏ sót, chu kỳ 3 giây và xử lý khi mất áp hoặc bị trụ chặn.
-- Chạy bài thử với cấu hình mặc định của giao diện, **CTC, tải 1,5 kg, tay 100%, băng 0,09 m/s**, và hạt giống vật mặc định **3**. Trong **24 lượt đặt đầu tiên**, khay A nhận **9 vật chữ L xanh**, khay B nhận **15 vật chữ nhật cam**. Mô phỏng không ghi nhận vật bị loại hay sự cố. Sai số đặt lớn nhất khoảng **2,56 mm** về vị trí và **0,67°** về hướng.
+- Chạy `node --test` trong thư mục dự án để kiểm tra FK/IK, đồng tốc, giới hạn chuyển động, xử lý ảnh, tay đẩy loại, cấp từng vật và chu kỳ robot.
+- Với cấu hình mặc định **CTC, tải 1,5 kg, tay 100%, băng 0,09 m/s**, bài thử ùn tắc giữ đủ 6 vật tại một chốt và còn 12 vật chờ cấp. Sau khi chạy tiếp, trạm cấp lần lượt đủ 18 vật, robot gắp cả 18 với bộ đếm bỏ lỡ bằng 0. Mỗi lượt gắp đo được **1,00 s**.
 - Khi trình diễn, có thể chọn riêng từng loại vật để kiểm tra bộ đếm khay tương ứng. Bấm **Thử tay đẩy** để quan sát việc loại vật lỗi sang khay riêng.
 
 ### Phép thử trạm loại sản phẩm lỗi
 
 | Ca đã kiểm chứng | Thiết lập | Kết quả trong mô phỏng |
 |---|---|---|
-| Ba vật lỗi liên tiếp | Chạy lô 12 vật ở **Cấp tự do**, băng **0,14 m/s**. Đánh dấu lần lượt ba vật đầu là lỗi. | Tay đẩy hoàn tất ba lượt loại. Bộ đếm **Đã vào khay lỗi** tăng 3. Robot đặt 2 vật đạt và 7 vật đạt vượt qua vùng gắp, được ghi riêng là bỏ lỡ. |
+| Ba vật lỗi liên tiếp | Chạy lô 12 vật ở **Cấp tự do**, băng **0,14 m/s**. Đánh dấu lần lượt ba vật đầu là lỗi. | Tay đẩy hoàn tất ba lượt loại. Bộ đếm **Đã vào khay lỗi** tăng 3. Số vật robot đặt và số vật qua vùng gắp được ghi riêng. |
 | Dừng khẩn giữa hành trình đẩy | Bấm **Thử tay đẩy** để cấp lô 3 vật. Khi demo tạm dừng và tay đẩy đang vươn, bấm **Dừng khẩn**. Sau đó bấm **Khôi phục → Chạy tiếp**. | Khi dừng, tay đẩy, vật lỗi, các khớp robot và encoder giữ nguyên trạng thái. **Khôi phục** xóa lỗi, trạm đợi lệnh **Chạy tiếp**. Kết thúc lô, 1 vật vào khay lỗi đúng một lần, 2 vật vào khay đạt và 0 vật bỏ lỡ. |
 
 ### Đề xuất bổ sung cho trạm loại

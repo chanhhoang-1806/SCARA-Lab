@@ -1,4 +1,4 @@
-import { createSimulation, FAST_CYCLE_TIME, geometry } from './simulation.mjs?v=compact-buffer';
+import { createSimulation, FAST_CYCLE_TIME, geometry } from './simulation.mjs?v=single-buffer';
 import { createTelemetry } from './telemetry.mjs';
 import { workspaceBounds } from './workspace.mjs';
 import { createPlanningPanel } from './planning-panel.mjs';
@@ -56,6 +56,10 @@ const phaseNames = {
 const objectNames = {
   incoming: 'Chờ phát hiện', tracked: 'Đã phát hiện · OK', held: 'Đang được gắp',
   placed: 'Đã đặt vào khay', rejected: 'Sản phẩm lỗi',
+};
+const bufferFeedNames = {
+  idle: 'Tay đẩy chờ vật', waiting: 'Giữ vật · Chờ robot',
+  pushing: 'Đang cấp 1 vật', released: '1 vật đã qua chốt',
 };
 const jointLegend = $('trace-legend').innerHTML;
 const demo = new URLSearchParams(location.search).get('demo');
@@ -179,21 +183,23 @@ function renderUI() {
   $('buffer-guide').hidden = !buffered;
   const congested = state.bufferCongested;
   $('buffer-guide').dataset.congested = String(congested);
-  const stopLifts = state.bufferStopLifts;
-  const stopStatus = $('buffer-stop-state');
-  stopStatus.dataset.raised = String(stopLifts.some((lift) => lift >= 1));
-  write(stopStatus, stopLifts.map((lift, index) => 'Tấm ' + (index + 1)
-    + (lift >= 1 ? ' giữ vật' : lift > 0 ? ' đang nâng' : ' đã hạ')).join(' · '));
+  const sensorStatus = $('buffer-sensor-state');
+  sensorStatus.dataset.active = String(state.bufferSensor);
+  write(sensorStatus, state.bufferSensor ? 'Cảm biến có vật' : 'Cảm biến trống');
+  const feedStatus = $('buffer-pusher-state');
+  feedStatus.dataset.active = String(state.bufferFeedPhase === 'pushing');
+  write(feedStatus, bufferFeedNames[state.bufferFeedPhase] ?? bufferFeedNames.idle);
+  write($('buffer-release-count'), 'Đã cấp qua chốt ' + format(state.bufferReleased) + ' vật');
   bufferDemo.disabled = alarm || pauseAtCongestion;
   rejectDemo.disabled = alarm || rejectDemoCount !== null || !(ready || batchComplete);
-  write($('buffer-condition'), congested ? 'ÙN TẮC VÙNG ĐỆM · Đã đủ ' + format(geometry.buffer.capacity) + ' vật.'
+  write($('buffer-condition'), congested ? 'VÙNG ĐỆM ĐẦY · ' + format(geometry.buffer.capacity) + ' vật dồn sát chốt.'
     : pauseAtCongestion ? 'Đang cấp ' + format(congestionDemoSize) + ' vật để tạo cảnh ùn tắc.'
-      : 'Hai hàng so le, mỗi hàng chứa ba vật. Robot nhận từng vật khi sẵn sàng.');
+      : 'Vật dồn trước một chốt. Cảm biến báo có vật, tay đẩy cấp từng chiếc khi robot sẵn sàng.');
   write($('feed-status'), !state.liveFeed ? 'Bấm Thêm sản phẩm để cấp vật.'
     : format(state.onBeltCount) + ' trên băng · ' + format(state.pendingProducts) + ' chờ cấp');
   const cycleInfo = state.lastCycleDuration !== null
     ? 'Chu kỳ gắp gần nhất ' + format(state.lastCycleDuration, 2) + ' s'
-    : state.feedMode === 'free' ? 'Chu kỳ mục tiêu ' + format(FAST_CYCLE_TIME, 2) + ' s' : 'Chu kỳ gắp gần nhất —';
+    : 'Chu kỳ mục tiêu ' + format(FAST_CYCLE_TIME, 2) + ' s';
   write($('pick-cycle-info'), cycleInfo);
   speed.disabled = !ready;
   armSpeed.disabled = alarm;
@@ -275,7 +281,7 @@ function toggleRun() {
   rejectDemoCount = null;
   if (state.running) sim.pause();
   else if (!state.liveFeed && state.elapsed === 0) {
-    if (productCount.reportValidity()) addProducts();
+    if (!sim.startAutoFeed()) notice = 'Chưa thể bật chế độ cấp tự động.';
   } else if (!sim.start()) notice = 'Chưa có chuyển động hợp lệ từ tư thế hiện tại.';
   refresh();
 }
@@ -296,7 +302,7 @@ bufferNext.addEventListener('click', () => { bufferPage += 1; renderUI(); });
 
 function startCongestionDemo() {
   if (state.feedMode !== 'buffered' || state.fault || pauseAtCongestion) return;
-  if (!sim.addProducts(congestionDemoSize)) {
+  if (!sim.fillBufferForDemo(congestionDemoSize)) {
     notice = 'Không thể thêm lô thử vào hàng chờ hiện tại.';
     refresh();
     return;
@@ -458,7 +464,7 @@ $('download-trace').addEventListener('click', () => telemetry.download());
 
 async function loadView() {
   try {
-    const { createScene } = await import('./scene.mjs?v=compact-buffer');
+    const { createScene } = await import('./scene.mjs?v=single-buffer');
     scene = createScene($('scene-canvas'));
     setWorkspaceVisible(workspaceVisible);
     chooseView(selectedView);
@@ -480,10 +486,10 @@ function animate(now) {
   lastFrame = now;
   if (state.running && dt > 0) {
     sim.tick(dt);
-    if (pauseAtCongestion && state.bufferCongested && state.bufferStopLift === 1 && state.object.status === 'held') {
+    if (pauseAtCongestion && state.bufferCongested && state.bufferSensor) {
       sim.pause();
       pauseAtCongestion = false;
-      notice = 'Đã tạm dừng ở cảnh ùn tắc. Bấm Chạy tiếp để quan sát lần nhả tiếp theo.';
+      notice = 'Đã tạm dừng khi hàng dồn đầy. Bấm Chạy tiếp để xem tay đẩy cấp một vật.';
       $('buffer-guide').scrollIntoView({ block: 'start' });
     } else if (pauseAtCongestion && !state.running) pauseAtCongestion = false;
     if (rejectDemoCount !== null && state.rejectPusher >= 0.92 && state.rejectEjected === rejectDemoCount) {

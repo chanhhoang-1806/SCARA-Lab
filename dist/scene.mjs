@@ -1,7 +1,7 @@
 import * as THREE from './vendor/three.module.js';
 import { createWorkspaceOverlay } from './workspace-overlay.mjs';
 import { partOutline, sortingTrays } from './vision.mjs';
-import { ENCODER_PITCH, geometry } from './simulation.mjs?v=compact-buffer';
+import { ENCODER_PITCH, geometry } from './simulation.mjs?v=single-buffer';
 
 const TAU = Math.PI * 2;
 const INITIAL_Q = [-1.139, 1.643, 0.030, 0.504];
@@ -10,7 +10,7 @@ const VIEWS = {
   top: { focus: [0.19, 0.02, -0.038], azimuth: 0.05, polar: 0.055, distance: 1.20 },
   workspace: { focus: [0.035, 0.10, 0], azimuth: 0, polar: 0.045, distance: 1.58 },
   camera: { focus: [0.43, 0.16, -0.17], azimuth: 0.70, polar: 0.90, distance: 0.77 },
-  buffer: { focus: [0.423, 0.138, -0.150], azimuth: 0.52, polar: 0.42, distance: 0.56 },
+  buffer: { focus: [0.417, 0.128, -0.150], azimuth: -0.55, polar: 0.39, distance: 0.56 },
   reject: { focus: [0.101, 0.098, -0.170], azimuth: -2.55, polar: 0.68, distance: 0.55 },
 };
 
@@ -372,7 +372,7 @@ function makeRejectStation(scene, m) {
 }
 
 function makeBufferMarker(scene) {
-  const { bufferX, buffer: { scanX, capacity, spacing, lanes }, visionMount: { scanY } } = geometry;
+  const { bufferX, buffer: { scanX, releaseX }, visionMount: { scanY } } = geometry;
   const marker = group(scene, 0, 0.1085, -scanY);
   const length = scanX - bufferX;
   const center = (scanX + bufferX) / 2;
@@ -382,53 +382,74 @@ function makeBufferMarker(scene) {
   const edge = new THREE.MeshBasicMaterial({ color, toneMapped: false });
   const surface = mesh(marker, new THREE.PlaneGeometry(length, width), fill, center, 0, 0, false);
   surface.rotation.x = -Math.PI / 2;
-  const releaseStripe = new THREE.MeshBasicMaterial({ color: 0xffe9b0, toneMapped: false });
-  for (const lane of lanes) {
-    const laneZ = scanY - lane.y;
-    const edgeZ = Math.sign(laneZ) * width / 2;
-    block(marker, edge, length, 0.0008, 0.0025, center, 0.0005, edgeZ, false);
-    block(marker, releaseStripe, 0.004, 0.0008, width / 2 - 0.004, lane.gateX, 0.0005, laneZ, false);
-    for (let index = 0; index < capacity / lanes.length; index += 1) {
-      block(marker, edge, 0.002, 0.0008, 0.006, lane.gateX + index * spacing, 0.0006, edgeZ * 0.90, false);
+  const stripe = new THREE.MeshBasicMaterial({ color: 0xffe9b0, toneMapped: false });
+  for (const side of [-1, 1]) {
+    block(marker, edge, length, 0.0008, 0.0025, center, 0.0005, side * width / 2, false);
+    for (let x = bufferX + 0.012; x < scanX - 0.009; x += 0.020) {
+      block(marker, stripe, 0.010, 0.0008, 0.002, x, 0.0006, side * 0.048, false).rotation.y = side * 0.65;
     }
-  }
-  for (let start = bufferX + 0.006; start < scanX - 0.010; start += 0.020) {
-    block(marker, releaseStripe, 0.009, 0.0008, 0.0014, start, 0.0006, 0, false);
+    block(marker, stripe, 0.0025, 0.0008, 0.012, releaseX, 0.0006, side * 0.045, false);
   }
   return (visible, congested) => {
     marker.visible = visible;
     fill.color.setHex(congested ? 0xd52b38 : color);
     fill.opacity = congested ? 0.68 : 0.43;
     edge.color.setHex(congested ? 0xff7373 : color);
-    releaseStripe.color.setHex(congested ? 0xff9292 : 0xffe9b0);
+    stripe.color.setHex(congested ? 0xffa9a0 : 0xffe9b0);
   };
 }
 
-function makeBufferStop(scene, materials) {
-  const { bufferX, bufferStopX, buffer: { lanes }, visionMount: { scanY } } = geometry;
+function makeBufferStation(scene, materials) {
+  const { bufferX, bufferStopX, buffer: { releaseX }, visionMount: { scanY } } = geometry;
   const stop = group(scene, 0, 0.1085, -scanY);
-  const glass = new THREE.MeshBasicMaterial({ color: 0x80d9ed, transparent: true, opacity: 0.46,
+  const glass = new THREE.MeshBasicMaterial({ color: 0x80d9ed, transparent: true, opacity: 0.40,
     depthWrite: false, toneMapped: false });
   const rim = new THREE.MeshBasicMaterial({ color: 0x9bebf9, toneMapped: false });
-  const height = 0.052;
-  const width = 0.049;
-  const blades = lanes.map(({ y, gateX }) => {
-    const z = scanY - y;
-    const support = group(stop, gateX + bufferStopX - bufferX, 0, z);
-    const blade = group(support);
-    block(blade, glass, 0.003, height, width, 0, height / 2, 0, false);
-    block(blade, rim, 0.005, 0.003, width + 0.003, 0, height, 0, false);
-    for (const edge of [-width / 2, width / 2]) {
-      block(blade, rim, 0.0045, height, 0.0028, 0, height / 2, edge, false);
-    }
-    const outerZ = Math.sign(z) * width / 2;
-    block(support, materials.gunmetal, 0.015, 0.018, 0.010, 0, -0.002, outerZ, false);
-    block(support, materials.steel, 0.010, 0.0025, 0.008, 0, 0.008, outerZ, false);
-    return blade;
-  });
-  return (visible, lifts) => {
+  const height = 0.038;
+  const width = 0.109;
+  const blade = group(stop, bufferStopX);
+  block(blade, glass, 0.003, height, width, 0, height / 2, 0, false);
+  block(blade, rim, 0.0045, 0.0025, width + 0.003, 0, height, 0, false);
+  for (const side of [-1, 1]) {
+    const edge = side * width / 2;
+    block(blade, rim, 0.0045, height, 0.0028, 0, height / 2, edge, false);
+    block(stop, materials.gunmetal, 0.021, 0.020, 0.013, bufferStopX, -0.003, edge, false);
+    block(stop, materials.steel, 0.015, 0.004, 0.012, bufferStopX, 0.008, edge, false);
+  }
+
+  const photoeye = group(stop, bufferX, 0.009);
+  const sensorLamp = new THREE.MeshBasicMaterial({ color: 0x41e0ab, toneMapped: false });
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0x48deda, transparent: true, opacity: 0.68,
+    depthWrite: false, toneMapped: false });
+  const beam = block(photoeye, beamMat, 0.0016, 0.0016, 1, 0, 0, 0, false);
+  const halfBeam = 0.054;
+  for (const side of [-1, 1]) {
+    const z = side * 0.064;
+    block(photoeye, materials.gunmetal, 0.015, 0.017, 0.012, 0, 0, z, false);
+    block(photoeye, materials.steel, 0.020, 0.003, 0.014, 0, -0.009, z, false);
+    block(photoeye, materials.cyan, 0.005, 0.005, 0.002, 0, 0, side * halfBeam, false);
+    round(photoeye, sensorLamp, 0.0027, 0.0015, 0, 0.009, z);
+  }
+
+  const headX = bufferX + 0.025;
+  const railX = (headX + releaseX) / 2;
+  block(stop, materials.gunmetal, headX - releaseX + 0.024, 0.013, 0.132, railX, -0.021, 0, false);
+  const carriage = group(stop);
+  block(carriage, materials.amber, 0.010, 0.014, 0.016, 0, 0.006, 0, false);
+  block(carriage, materials.gunmetal, 0.003, 0.009, 0.014, -0.005, 0.006, 0, false);
+
+  return (visible, state) => {
     stop.visible = visible;
-    blades.forEach((blade, index) => { blade.position.y = -0.057 * (1 - (lifts?.[index] ?? 0)); });
+    if (!visible) return;
+    const { bufferStopLift = 0, bufferSensor = false, bufferSensorY = 0.122,
+      bufferPusher = 0, bufferPusherX = headX, bufferPusherY = scanY } = state;
+    blade.position.y = -(height + 0.004) * (1 - bufferStopLift);
+    sensorLamp.color.setHex(bufferSensor ? 0xff7c32 : 0x41e0ab);
+    beamMat.color.setHex(bufferSensor ? 0xff7c32 : 0x48deda);
+    const blockedAt = scanY - bufferSensorY + 0.010;
+    beam.scale.z = bufferSensor ? THREE.MathUtils.clamp(halfBeam - blockedAt, 0, 2 * halfBeam) : 2 * halfBeam;
+    beam.position.z = halfBeam - beam.scale.z / 2;
+    carriage.position.set(bufferPusherX - bufferPusher, bufferPusher > 0 ? 0.001 : -0.015, scanY - bufferPusherY);
   };
 }
 
@@ -635,7 +656,7 @@ export function createScene(canvas) {
   const updateBelt = makeBelt(scene, materials);
   const updateRejectStation = makeRejectStation(scene, materials);
   const updateBufferMarker = makeBufferMarker(scene);
-  const updateBufferStop = makeBufferStop(scene, materials);
+  const updateBufferStation = makeBufferStation(scene, materials);
   const visionBeam = makeVision(scene, materials);
   const outputs = makeOutput(scene, materials);
   const beacon = makeBeacon(scene, materials);
@@ -700,7 +721,7 @@ export function createScene(canvas) {
     updateRejectStation(state.rejectPusher);
     const buffered = state.feedMode === 'buffered';
     updateBufferMarker(buffered, state.bufferCongested);
-    updateBufferStop(buffered, state.bufferStopLifts);
+    updateBufferStation(buffered, state);
     const q = state.q || INITIAL_Q;
     robot.head.rotation.y = q[0];
     robot.elbow.rotation.y = q[1];

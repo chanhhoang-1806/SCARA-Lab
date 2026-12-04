@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#142332">
   <title>SCARA Lab · Dây chuyền gắp trên băng tải</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=compact-buffer">
+  <link rel="stylesheet" href="styles.css?v=single-buffer">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -48,12 +48,12 @@
       <section class="buffer-guide" id="buffer-guide" aria-labelledby="buffer-title">
         <div class="buffer-guide-copy">
           <h2 id="buffer-title">Vùng đệm băng tải</h2>
-          <p id="buffer-condition" role="status">Hai hàng so le, mỗi hàng chứa ba vật. Robot nhận từng vật khi sẵn sàng.</p>
+          <p id="buffer-condition" role="status">Vật dồn trước một chốt. Cảm biến báo có vật, tay đẩy cấp từng chiếc khi robot sẵn sàng.</p>
         </div>
-        <div class="buffer-flow" role="img" aria-label="Camera nhận dạng tại X bằng 530 mm. Vùng đệm dài 145 mm chứa sáu vật, xếp thành hai hàng so le. Hai tấm chặn ứng với tâm vật đầu hàng tại X bằng 385 và 394 mm.">
+        <div class="buffer-flow" role="img" aria-label="Camera nhận dạng tại X bằng 530 mm. Vật dồn trong đoạn đệm 145 mm. Cảm biến tại chốt báo có vật để tay đẩy cấp từng chiếc sang vùng gắp.">
           <span class="buffer-step">Camera <small>530 mm</small></span><span aria-hidden="true">←</span>
-          <span class="buffer-step buffer-hold">Đệm 145 mm <small>2 hàng · 6 vật</small></span><span aria-hidden="true">←</span>
-          <span class="buffer-step">Vạch nhả <small>385 / 394 mm</small></span><span aria-hidden="true">←</span>
+          <span class="buffer-step buffer-hold">Đệm 145 mm <small>Tối đa 6 vật</small></span><span aria-hidden="true">←</span>
+          <span class="buffer-step">Chốt và cảm biến <small>Cấp từng vật</small></span><span aria-hidden="true">←</span>
           <span class="buffer-step">Vùng gắp</span>
         </div>
         <div class="buffer-actions">
@@ -69,7 +69,9 @@
             <p id="buffer-queue-detail">Chưa có vật. Bấm Thêm sản phẩm để xếp hàng.</p>
             <div class="buffer-queue-state">
               <output id="buffer-count">0 vật chờ gắp trong lô</output>
-              <p class="buffer-stop-state" id="buffer-stop-state" role="status">Tấm 1 đã hạ · Tấm 2 đã hạ</p>
+              <p class="buffer-device-state" id="buffer-sensor-state" role="status">Cảm biến trống</p>
+              <p class="buffer-device-state" id="buffer-pusher-state" role="status">Tay đẩy chờ vật</p>
+              <output id="buffer-release-count">Đã cấp qua chốt 0 vật</output>
             </div>
           </div>
           <ol class="buffer-queue-items" id="buffer-queue-items" role="list" aria-labelledby="buffer-queue-title"></ol>
@@ -121,8 +123,8 @@
               <form class="feed-form" id="feed-form">
                 <label for="feed-mode">Chế độ cấp vật</label>
                 <span class="select-wrap"><select id="feed-mode">
-                  <option value="buffered" selected>Có vùng đệm · 3 giây</option>
-                  <option value="free">Cấp tự do · 3 giây</option>
+                  <option value="buffered" selected>Có vùng đệm · 1 giây</option>
+                  <option value="free">Cấp tự do · 1 giây</option>
                 </select></span>
                 <label for="product-count">Số lượng sản phẩm thêm</label>
                 <input type="number" id="product-count" name="quantity" min="1" step="1" value="1" required aria-describedby="feed-status">
@@ -305,7 +307,7 @@
           <div class="table-scroll"><table><thead><tr><th>Khớp</th><th>Loại</th><th>Giới hạn</th></tr></thead><tbody><tr><td>J1</td><td>Quay</td><td>±135°</td></tr><tr><td>J2</td><td>Quay</td><td>±140°</td></tr><tr><td>J3</td><td>Trượt xuống</td><td>0–150 mm</td></tr><tr><td>J4</td><td>Quay</td><td>±180°</td></tr></tbody></table></div>
         </div></section>
         <section class="card"><div class="card-head"><div><h2>Đón vật theo encoder</h2><p>Camera, FIFO và đồng tốc</p></div><svg class="head-icon" aria-hidden="true"><use href="#i-camera"/></svg></div><div class="card-body prose">
-          <ol class="engineering-steps"><li>Camera ở đầu cấp, ngoài vùng quét của robot, ghi tọa độ vật và mốc encoder. Vật đạt được đưa vào FIFO.</li><li>Encoder tăng 1 xung mỗi khi băng đi <strong>0,1 mm</strong>. Vì băng chạy theo −X, tọa độ dự báo giảm theo số xung kể từ lúc chụp.</li><li>Đầu gắp tiếp cận bằng nội suy bậc năm, sau đó bám tốc độ vật trong <strong>0,30 s</strong> trước khi nâng.</li><li>Vật đi cùng đầu gắp tới vị trí thả. Dây chuyền quay về tư thế đầu cho chu kỳ mới.</li></ol>
+          <ol class="engineering-steps"><li>Camera ở đầu cấp, ngoài vùng quét của robot, ghi tọa độ vật và mốc encoder.</li><li>Encoder tăng 1 xung mỗi khi băng đi <strong>0,1 mm</strong>. Vì băng chạy theo −X, tọa độ dự báo giảm theo số xung kể từ mốc theo dõi.</li><li>Khi có vùng đệm, cảm biến chốt xác nhận có vật. Tay đẩy cấp đúng một vật và hệ thống cập nhật lại mốc encoder.</li><li>Đầu gắp tiếp cận, bám tốc độ vật rồi nâng và đặt vào khay. Tay về vị trí chờ để bắt đầu lượt mới.</li></ol>
           <p class="formula">x vật = x camera − Δn × 0,1 mm</p>
         </div></section>
         <section class="card results-card"><div class="card-head"><div><h2>Xử lý ảnh giả lập &amp; vai trò q4</h2><p>Nhận dạng từ ảnh RGB tổng hợp, không cần camera thật</p></div><svg class="head-icon" aria-hidden="true"><use href="#i-camera"/></svg></div><div class="card-body prose">
@@ -323,6 +325,6 @@
     </section>
     <footer class="footer"><span>SCARA LAB <span>·</span> Đồ án EE3065</span><span>Đơn vị hiển thị mm, độ và giây · Mô phỏng học tập</span></footer>
   </main>
-  <script type="module" src="app.mjs?v=compact-buffer"></script>
+  <script type="module" src="app.mjs?v=single-buffer"></script>
 </body>
 </html>

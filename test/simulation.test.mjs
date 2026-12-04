@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ENCODER_PITCH, createSimulation, forwardKinematics, geometry, inverseKinematics, jacobian } from '../dist/simulation.mjs';
+import { ENCODER_PITCH, FAST_CYCLE_TIME, FAST_TRACK_TIME, createSimulation, forwardKinematics, geometry,
+  inverseKinematics, jacobian } from '../dist/simulation.mjs';
 import { obstacleClearance, robotSweepRadius } from '../dist/collision.mjs';
 import { sampleSCurve } from '../dist/trajectory.mjs';
 import { partOutline } from '../dist/vision.mjs';
@@ -160,7 +161,8 @@ test('arm speed edits during an active cycle only take effect in the next cycle'
   assert.equal(state.placed, 2);
 });
 
-test('free feeding keeps three-second cycles while several products move on the belt', () => {
+test('free feeding keeps one-second cycles while several products move on the belt', () => {
+  assert.equal(FAST_CYCLE_TIME, 1);
   const sim = createSimulation({ visionEnabled: true, visionSeed: 3 });
   const { state } = sim;
   assert.ok(sim.configure({ obstaclePreset: 'two' }));
@@ -173,7 +175,7 @@ test('free feeding keeps three-second cycles while several products move on the 
   advance(sim, 1.5);
   assert.ok(state.onBeltCount >= 3);
   assert.ok(state.object.x < inlet);
-  close(state.duration, 3);
+  close(state.duration, FAST_CYCLE_TIME);
   assert.equal(state.armSpeed, 1.25);
   const nearby = state.beltItems[0];
   const xBefore = nearby.x;
@@ -181,8 +183,8 @@ test('free feeding keeps three-second cycles while several products move on the 
   close(nearby.x, xBefore - .009, .0002);
   for (let step = 0; step < 5500 && state.running; step += 1) {
     close(state.beltSpeed, 0.09);
-    if (state.captureTime !== null) close(state.duration, 3);
-    if (state.phase === 'tracking') close(state.captureTime - state.touchTime, 0.30);
+    if (state.captureTime !== null) close(state.duration, FAST_CYCLE_TIME);
+    if (state.phase === 'tracking') close(state.captureTime - state.touchTime, FAST_TRACK_TIME);
     sim.tick(.01);
   }
   assert.equal(state.pendingProducts, 0);
@@ -190,9 +192,9 @@ test('free feeding keeps three-second cycles while several products move on the 
   assert.equal(state.batchComplete, true);
   assert.equal(state.running, false);
   assert.equal(state.fault, null);
-  close(state.lastCycleDuration, 3);
-  assert.ok(state.placed > 0 && state.missed > 0);
-  assert.equal(state.placed + state.missed, 7);
+  close(state.lastCycleDuration, FAST_CYCLE_TIME);
+  assert.equal(state.placed, 7);
+  assert.equal(state.missed, 0);
   assert.equal(state.bins.cyan + state.bins.orange, state.placed);
   assert.equal(sim.start(), false);
   const placed = state.placed;
@@ -206,14 +208,14 @@ test('free feeding keeps three-second cycles while several products move on the 
   assert.equal(state.liveFeed, false);
 });
 
-test('free feeding keeps three seconds with S-curve and lets unpickable parts exit', () => {
+test('free feeding keeps one second with S-curve and lets unpickable parts exit', () => {
   for (const obstaclePreset of ['two', 'blocked']) {
     const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'free' });
     const { state } = sim;
     assert.ok(sim.configure({ profile: 's-curve', mode: 'pid', speed: .14, obstaclePreset }));
     assert.ok(sim.addProducts(7));
     for (let i = 0; i < 3500 && state.running; i += 1) {
-      if (state.captureTime !== null) close(state.duration, 3);
+      if (state.captureTime !== null) close(state.duration, FAST_CYCLE_TIME);
       sim.tick(.01);
     }
     assert.equal(state.batchComplete, true);
@@ -224,9 +226,22 @@ test('free feeding keeps three seconds with S-curve and lets unpickable parts ex
       assert.equal(state.lastCycleDuration, null);
     } else {
       assert.ok(state.placed > 0);
-      close(state.lastCycleDuration, 3);
+      close(state.lastCycleDuration, FAST_CYCLE_TIME);
     }
   }
+});
+
+test('cold buffered start chooses an elbow branch that serves both trays around the posts', () => {
+  const sim = createSimulation({ visionEnabled: true, visionSeed: 1, feedMode: 'buffered' });
+  const { state } = sim;
+  assert.ok(sim.configure({ speed: .05, obstaclePreset: 'two' }));
+  assert.ok(sim.addProducts(4));
+  assert.equal(Math.sign(state.q[1]), -1);
+  advance(sim, 12);
+  assert.equal(state.fault, null);
+  assert.equal(state.placed, 4);
+  assert.ok(state.bins.cyan > 0 && state.bins.orange > 0);
+  close(state.lastCycleDuration, FAST_CYCLE_TIME);
 });
 
 test('adding product keeps the ongoing trajectory and moves physical pieces under pause and reject', () => {
@@ -260,87 +275,95 @@ test('adding product keeps the ongoing trajectory and moves physical pieces unde
   assert.equal(state.batchComplete, true);
 });
 
-test('the compact buffer holds six staggered pieces in two lanes with independent stops', () => {
+test('a full compact buffer senses waiting pieces and admits only one per push', () => {
   const batchSize = 15;
-  const { capacity, lanes, scanX, spacing } = geometry.buffer;
+  const { capacity, lanes, scanX, releaseX } = geometry.buffer;
   assert.equal(capacity, 6);
   assert.equal(lanes.length, 2);
-  assert.notEqual(lanes[0].gateX, lanes[1].gateX);
   close(scanX, geometry.visionMount.scanX);
   close(scanX - geometry.bufferX, .145);
   close(geometry.buffer.beltInlet, geometry.beltInlet);
+  assert.ok(releaseX < geometry.bufferStopX && geometry.bufferStopX < geometry.bufferX);
   for (const [mode, speed, obstaclePreset] of [['ctc', .09, 'none'], ['pid', .14, 'two']]) {
     const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'buffered' });
     const { state } = sim;
     assert.ok(sim.configure({ mode, speed, obstaclePreset }));
-    assert.ok(sim.addProducts(batchSize));
-    const startedCycles = new Map();
-    let previousCongestedEncoder = null;
-    let heldFullQueue = false;
-    const passedLoweredStops = new Set();
-    let observedIndependentStops = false;
     assert.equal(state.bufferCongested, false);
     assert.equal(state.bufferOccupancy, 0);
     assert.equal(state.bufferStopLift, 0);
-    assert.deepEqual(state.bufferStopLifts, [0, 0]);
+    assert.equal(state.bufferSensor, false);
+    assert.ok(sim.fillBufferForDemo(batchSize));
     advance(sim, .25);
     assert.ok(state.camera.accepted);
     close(state.camera.x, geometry.buffer.scanX, .002);
+    for (let i = 0; i < 600 && !state.bufferCongested; i += 1) sim.tick(.01);
+    assert.equal(state.bufferCongested, true);
+    assert.equal(state.bufferOccupancy, capacity);
+    assert.equal(state.pendingProducts, batchSize - capacity);
+    assert.equal(state.bufferReleased, 0);
+    assert.equal(state.bufferStopLift, 1);
+    assert.equal(state.bufferSensor, true);
+    const stopped = state.beltItems.map(({ x, y, yaw, shape }) => {
+      const sin = Math.sin(yaw), cos = Math.cos(yaw);
+      const points = partOutline(shape).map(([u, v]) => [x + u * cos - v * sin, y + u * sin + v * cos]);
+      const xs = points.map(([px]) => px), ys = points.map(([, py]) => py);
+      return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    });
+    for (const [i, [minX, maxX, minY, maxY]] of stopped.entries()) {
+      assert.ok(minX > geometry.bufferStopX);
+      for (const [nextMinX, nextMaxX, nextMinY, nextMaxY] of stopped.slice(i + 1)) {
+        assert.ok(maxX < nextMinX || nextMaxX < minX || maxY < nextMinY || nextMaxY < minY);
+      }
+    }
+    const before = state.beltItems.map(item => item.x);
+    const encoder = state.encoder;
+    advance(sim, .25);
+    assert.deepEqual(state.beltItems.map(item => item.x), before);
+    assert.ok(state.encoder > encoder);
+    assert.equal(state.bufferReleased, 0);
+    assert.ok(sim.pause());
+    assert.ok(sim.start());
+    const startedCycles = new Map();
+    const crossed = new Set();
+    let previousRelease = 0;
+    let strokeCount = 0;
+    let locked = null;
     for (let i = 0; i < 6000 && state.running; i += 1) {
       if (state.captureTime !== null) {
         startedCycles.set(state.cycle, state.duration);
-        close(state.captureTime - state.touchTime, .30);
+        close(state.captureTime - state.touchTime, .10);
       }
-      if (state.bufferCongested) {
-        assert.ok(state.pendingProducts > 0);
-        assert.equal(state.bufferOccupancy, capacity);
-        const stopped = state.beltItems.filter((item) => item.status === 'tracked'
-          && item.x >= geometry.bufferX - 1e-8 && item.x <= geometry.buffer.scanX);
-        assert.equal(stopped.length, capacity);
-        lanes.forEach(({ y, gateX }, lane) => {
-          const laneItems = stopped.filter((item) => item.bufferLane === lane).sort((a, b) => a.x - b.x);
-          assert.equal(laneItems.length, 3);
-          laneItems.forEach((item, index) => {
-            close(item.x, gateX + index * spacing);
-            close(item.y, y, .002);
-          });
-        });
-        const bounds = stopped.map(({ x, y, yaw, shape }) => {
-          const sin = Math.sin(yaw), cos = Math.cos(yaw);
-          const points = partOutline(shape).map(([u, v]) => [x + u * cos - v * sin, y + u * sin + v * cos]);
-          const xs = points.map(([px]) => px), ys = points.map(([, py]) => py);
-          return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-        });
-        for (const [i, [minX, maxX, minY, maxY]] of bounds.entries()) {
-          for (const [otherMinX, otherMaxX, otherMinY, otherMaxY] of bounds.slice(i + 1)) {
-            assert.ok(maxX < otherMinX || otherMaxX < minX || maxY < otherMinY || otherMaxY < minY);
-          }
-        }
-        if (previousCongestedEncoder !== null && state.encoder > previousCongestedEncoder) heldFullQueue = true;
-        previousCongestedEncoder = state.encoder;
-        if (state.object.status === 'held') assert.deepEqual(state.bufferStopLifts, [1, 1]);
-      } else {
-        previousCongestedEncoder = null;
+      if (state.bufferFeedPhase === 'pushing' && !locked) {
+        locked = new Map(state.beltItems.map(item => [item.id, item.x]));
+        strokeCount += 1;
+        assert.equal(state.bufferSensor, true);
+        assert.equal(state.phase, 'feeding');
       }
-      if (state.object.status === 'tracked') {
-        const lane = state.object.bufferLane;
-        const stopX = geometry.bufferStopX + lanes[lane].gateX - geometry.bufferX;
-        if (Math.abs(state.object.x - stopX) < .01) {
-          passedLoweredStops.add(lane);
-          close(state.bufferStopLifts[lane], 0);
-          if (state.bufferStopLifts[1 - lane] === 1) observedIndependentStops = true;
+      if (locked && state.bufferFeedPhase === 'pushing') {
+        const moving = state.beltItems.filter(item => Math.abs(item.x - locked.get(item.id)) > 1e-8);
+        assert.ok(moving.length <= 1);
+        for (const item of moving) if (item.x < geometry.bufferStopX) {
+          crossed.add(item.id);
+          if (item.x > releaseX + 1e-8) close(state.bufferStopLift, 0);
         }
+      }
+      if (state.bufferReleased !== previousRelease) {
+        assert.equal(state.bufferReleased, previousRelease + 1);
+        assert.equal(state.bufferReleased, strokeCount);
+        assert.equal(state.bufferStopLift, 1);
+        assert.ok(crossed.has(state.object.id));
+        previousRelease = state.bufferReleased;
+        locked = null;
       }
       sim.tick(.01);
     }
-    assert.equal(heldFullQueue, true);
-    assert.deepEqual([...passedLoweredStops].sort(), [0, 1]);
-    assert.equal(observedIndependentStops, true);
+    assert.equal(crossed.size, batchSize);
+    assert.equal(state.bufferReleased, batchSize);
     assert.equal(state.bufferCongested, false);
     assert.equal(state.bufferOccupancy, 0);
-    assert.deepEqual(state.bufferStopLifts, [0, 0]);
-    assert.deepEqual([...startedCycles.values()], Array(batchSize).fill(3));
-    assert.equal(state.lastCycleDuration, 3);
+    assert.equal(state.bufferSensor, false);
+    assert.deepEqual([...startedCycles.values()], Array(batchSize).fill(1));
+    assert.equal(state.lastCycleDuration, 1);
     assert.equal(state.placed, batchSize);
     assert.equal(state.missed, 0);
     assert.equal(state.rejected, 0);
