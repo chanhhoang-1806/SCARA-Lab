@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#142332">
   <title>SCARA Lab · Dây chuyền gắp trên băng tải</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=cartesian-jog">
+  <link rel="stylesheet" href="styles.css?v=code-progress">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -33,6 +33,7 @@
       <nav class="main-tabs" aria-label="Phân hệ mô phỏng">
         <button type="button" class="nav-btn active" data-panel="operation" aria-pressed="true">Vận hành</button>
         <button type="button" class="nav-btn" data-panel="engineering" aria-pressed="false">Thông số &amp; kết quả</button>
+        <button type="button" class="nav-btn" data-panel="code" aria-controls="code-panel" aria-pressed="false">Code &amp; tiến trình</button>
       </nav>
       <div class="topbar-context"><span class="context-light"></span> EE3065 <span class="topbar-divider"></span> Mô phỏng</div>
     </div>
@@ -385,8 +386,48 @@
         </div></section>
       </div>
     </section>
+    <section id="code-panel" hidden aria-labelledby="code-title">
+      <div class="page-head trace-page-head">
+        <h1 id="code-title">Code &amp; tiến trình</h1>
+        <button type="button" class="button primary" id="code-start"><svg aria-hidden="true"><use href="#i-play"/></svg><span>Chạy tự động</span></button>
+      </div>
+
+      <section class="card trace-run" aria-label="Trạng thái chu kỳ">
+        <div class="trace-run-summary">
+          <div><span class="trace-label">Pha hiện tại</span><strong id="code-phase">Sẵn sàng</strong></div>
+          <span id="code-cycle-progress">0%</span>
+        </div>
+        <progress id="code-progress-bar" max="1" value="0" aria-label="Tiến độ chu kỳ">0%</progress>
+        <dl class="trace-metrics">
+          <div><dt>Thời gian mô phỏng</dt><dd id="code-time">0,00 s</dd></div>
+          <div><dt>Vật đang xử lý</dt><dd id="code-part">—</dd></div>
+          <div><dt id="code-encoder-label">Encoder băng cấp</dt><dd id="code-encoder">0 xung</dd></div>
+          <div class="trace-pose"><dt>TCP · X / Y / Z / yaw</dt><dd id="code-pose">—</dd></div>
+          <div><dt>Sai số lúc gắp</dt><dd id="code-capture">—</dd></div>
+        </dl>
+      </section>
+
+      <div class="trace-layout">
+        <section class="card trace-stages-card" aria-labelledby="code-stages-title">
+          <div class="card-head"><h2 id="code-stages-title">Các bước mô phỏng</h2></div>
+          <div class="trace-stage-list" id="code-stages"></div>
+        </section>
+        <section class="card trace-viewer" aria-labelledby="code-viewer-title">
+          <div class="card-head trace-viewer-head">
+            <div><h2 id="code-viewer-title">Mã nguồn đang xem</h2><p id="code-source-label">Đang tải mã nguồn</p></div>
+            <label class="trace-follow"><input type="checkbox" id="code-follow" aria-controls="code-lines" checked>Theo dõi tự động</label>
+          </div>
+          <pre class="trace-source" id="code-source" tabindex="0" aria-label="Đoạn mã JavaScript"><code id="code-lines"></code></pre>
+          <p class="trace-description" id="code-description"></p>
+        </section>
+        <section class="card trace-events-card" aria-labelledby="code-events-title">
+          <div class="card-head"><h2 id="code-events-title">Nhật ký</h2></div>
+          <ol class="event-log" id="code-events"><li class="event-placeholder">Chưa có sự kiện.</li></ol>
+        </section>
+      </div>
+    </section>
     <footer class="footer"><span>SCARA LAB <span>·</span> Đồ án EE3065</span><span>Đơn vị hiển thị mm, độ và giây · Mô phỏng học tập</span></footer>
   </main>
-  <script type="module" src="app.mjs?v=cartesian-jog"></script>
+  <script type="module" src="app.mjs?v=code-progress"></script>
 </body>
 </html>

@@ -39,6 +39,12 @@ Trong **Vận hành → Chạy tay theo tọa độ TCP**, nhập **X, Y, Z** th
 
 Robot dùng động học ngược để tìm góc khớp tương ứng, giữ nhánh khuỷu hiện tại và kiểm tra đường đi trước khi cập nhật tư thế. Mục này hoạt động khi trạm sẵn sàng hoặc tạm dừng chờ cấp vật. Muốn chỉnh riêng J1–J4, dùng các nút ở mục **Chạy tay theo khớp** ngay phía trên.
 
+### Theo dõi code và tiến trình
+
+Mở tab **Code & tiến trình** trên thanh điều hướng. Bạn có thể chạy, tạm dừng hoặc tiếp tục mô phỏng tại đây. Chế độ **Theo dõi tự động** chuyển tới đoạn JavaScript tương ứng với pha hiện tại. Chọn một bước để xem đoạn mã của bước đó trong khi bộ đếm thời gian, tọa độ TCP, encoder và nhật ký vẫn cập nhật. Khi bật lại **Theo dõi tự động**, khung mã trở về pha hiện tại.
+
+Khung mã đọc trực tiếp từ `dist/simulation.mjs` và hiển thị số dòng. Ví dụ, trong bước xác nhận gắp, đối chiếu điều kiện `aligned` với sai số bắt gắp đang hiển thị. Có thể thêm `#code` vào địa chỉ cục bộ để mở thẳng mục này.
+
 ## 2. Các phép thử trình diễn
 
 | Phép thử | Thao tác | Dấu hiệu cần quan sát |

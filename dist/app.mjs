@@ -3,15 +3,21 @@ import { createTelemetry } from './telemetry.mjs';
 import { workspaceBounds } from './workspace.mjs';
 import { createPlanningPanel } from './planning-panel.mjs';
 import { createVisionPanel } from './vision-panel.mjs?v=reject-pusher';
+import { createCodeProgressPanel } from './code-progress.mjs?v=code-progress';
 
 const $ = (id) => document.getElementById(id);
 const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'buffered' });
 const { state } = sim;
 const telemetry = createTelemetry($('telemetry-canvas'));
-const operationPanel = $('operation-panel');
+const panels = {
+  operation: $('operation-panel'),
+  engineering: $('engineering-panel'),
+  code: $('code-panel'),
+};
+const operationPanel = panels.operation;
 const stage = $('view-stage');
 const startButton = $('start-pause');
-const startButtons = [startButton, $('stage-start')];
+const startButtons = [startButton, $('stage-start'), $('code-start')];
 const speed = $('belt-speed');
 const armSpeed = $('arm-speed');
 const armSpeedHelp = $('arm-speed-help');
@@ -362,6 +368,7 @@ function renderUI() {
   write($('singularity-status'), closeToSingularity ? 'Gần kỳ dị' : 'Jacobian đủ hạng');
   planner.render(state, canAdjustObstacles);
   vision.render(state, ready);
+  if (!panels.code.hidden) codeProgress.render(state, { phaseLabel: phase, notice });
 }
 
 function draw() {
@@ -599,17 +606,14 @@ $('fullscreen').addEventListener('click', async () => {
   else if (stage.requestFullscreen) await stage.requestFullscreen().catch(() => {});
 });
 function openPanel(name) {
-  operationPanel.hidden = name !== 'operation';
-  $('engineering-panel').hidden = !operationPanel.hidden;
+  for (const [id, panel] of Object.entries(panels)) panel.hidden = name !== id;
   for (const button of panelButtons) {
     const active = button.dataset.panel === name;
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
   }
-  if (!operationPanel.hidden) {
-    scene?.resize();
-    refresh();
-  }
+  if (!operationPanel.hidden) scene?.resize();
+  refresh();
 }
 for (const button of panelButtons) button.addEventListener('click', () => openPanel(button.dataset.panel));
 function openPlanner() {
@@ -704,6 +708,7 @@ const planner = createPlanningPanel({
   },
 });
 const vision = createVisionPanel({ onConfigure: reconfigure });
+const codeProgress = createCodeProgressPanel();
 useCurrentTcpPose();
 refresh();
 const mm = (meters, digits) => format(1000 * meters, digits);
@@ -717,6 +722,7 @@ if (location.hash === '#workspace') {
   requestAnimationFrame(() => $('workspace').scrollIntoView({ block: 'start' }));
 }
 if (location.hash === '#planning') requestAnimationFrame(openPlanner);
+if (location.hash === '#code') openPanel('code');
 loadView();
 if (showCongestionDemo) startCongestionDemo();
 if (showRejectDemo) startRejectDemo();
