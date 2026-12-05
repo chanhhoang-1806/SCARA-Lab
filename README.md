@@ -10,27 +10,26 @@ SCARA Lab mô phỏng một trạm tự động phân loại hàng trên băng t
 | Hình chữ nhật màu cam | **Khay B** |
 | Sản phẩm lỗi, hiển thị đỏ | **Khay lỗi**, qua tay đẩy ngang |
 
-[**Tải SCARA Lab để chạy bằng Python**](https://github.com/chanhhoang-1806/SCARA-Lab/archive/refs/heads/main.zip)
+[**Tải ZIP bản SCARA Lab mới nhất**](https://github.com/chanhhoang-1806/SCARA-Lab/archive/refs/heads/main.zip)
 
 ## 1. Chạy mô phỏng và mở đồ thị
 
-Kho GitHub công khai cung cấp toàn bộ bản mô phỏng web. Mỗi người tải ZIP và chạy mô phỏng trên máy của mình bằng **Python 3.9 trở lên** và trình duyệt hỗ trợ WebGL. Trình khởi động dùng thư viện chuẩn Python.
+Kho GitHub công khai cung cấp bản mô phỏng để mọi người tải và chạy trên máy của mình. Cần **Python 3.9 trở lên** và trình duyệt hỗ trợ WebGL, như Edge hoặc Chrome. Trình khởi động dùng thư viện chuẩn Python.
 
-Chọn **Code → Download ZIP** và **giải nén toàn bộ vào một thư mục mới**. Mở terminal tại thư mục chứa `start_scara.py` và chạy lệnh sau.
+1. Chọn **Code → Download ZIP**. Giải nén toàn bộ vào **một thư mục mới** để tệp khởi động và thư mục `dist/` thuộc cùng bản.
+2. Trên Windows, bấm đúp `Start-SCARA.bat` trong thư mục vừa giải nén. Để chạy từ terminal, dùng `python start_scara.py` hoặc `python3 start_scara.py` tùy lệnh Python trên máy.
+3. Trình khởi động tạo và mở `SCARA-Lab-Mo-Truc-Tiep.html` trong cùng thư mục. Kiểm tra trên thanh điều hướng có **Teaching & chương trình** và **Code & tiến trình**. Lần sau có thể bấm đúp vào tệp HTML này.
 
-```powershell
-python start_scara.py
-```
+### Chia sẻ mô phỏng
 
-Nếu hệ thống dùng lệnh `python3`, chạy `python3 start_scara.py`. Trên Windows có thể bấm đúp `Start-SCARA.bat` để chạy cùng trình khởi động. Python tạo và mở `SCARA-Lab-Mo-Truc-Tiep.html` từ chính thư mục đã giải nén. Có thể mở lại tệp HTML này trực tiếp.
-
-- **Teaching & chương trình** lưu điểm TCP, sửa lệnh, chạy từng lệnh hoặc chạy lặp.
-- **Code & tiến trình** hiển thị mã theo pha và nhật ký khi mô phỏng chạy.
-- **Vận hành → Phân loại theo lô** chạy thử dây chuyền. Nút **Xem riêng đồ thị** mở lô đồ thị mẫu 12 vật và có thể xuất CSV.
+- **Gửi liên kết GitHub** để người nhận tải bản nguồn mới nhất và khởi động bằng Python theo các bước trên.
+- **Gửi tệp `SCARA-Lab-Mo-Truc-Tiep.html` đã tạo** để người nhận bấm đúp và chạy ngay trong trình duyệt hỗ trợ WebGL. Giao diện, cảnh 3D, bộ mô phỏng, mã nguồn hiển thị và trang đồ thị được đóng gói trong tệp này.
 
 Nếu muốn dùng máy chủ HTTP cục bộ, chạy `python -X utf8 serve.py --open` hoặc `Start-SCARA.bat 8083` để chọn cổng. Máy chủ mặc định thử **8082**, rồi **8765**, rồi tự chọn một cổng trống. Dùng địa chỉ máy chủ in ra để mở trang và nhấn **Ctrl+C** để dừng.
 
-Để xem dữ liệu của phiên 3D đang trình diễn, dùng thẻ **Đồ thị theo thời gian** ngay trong tab **Vận hành**. Thẻ này hiển thị vị trí, vận tốc, gia tốc và sai số bám. Nút **CSV** xuất dữ liệu phiên đó. Dữ liệu web được tính bởi bộ mô phỏng JavaScript, với tích phân RK4 và bước tối đa 2 ms. Các đồ thị MATLAB và Simscape được mở ở [mục 6](#6-cad-matlab-và-simscape).
+### Xem đồ thị
+
+Thẻ **Đồ thị theo thời gian** trong **Vận hành** theo dõi vị trí, vận tốc, gia tốc và sai số bám của phiên 3D đang chạy. Nút **CSV** xuất dữ liệu phiên đó. Nút **Xem riêng đồ thị** mở một lô mẫu 12 vật có thể chạy lại. Dữ liệu web được tính bằng bộ mô phỏng JavaScript với tích phân RK4 và bước tối đa 2 ms. Các đồ thị MATLAB và Simscape được mở ở [mục 6](#6-cad-matlab-và-simscape).
 
 ### Chạy tay theo tọa độ TCP
 
@@ -40,17 +39,17 @@ Robot dùng động học ngược để tìm góc khớp tương ứng, giữ n
 
 ### Theo dõi code và tiến trình
 
-Ở tab **Code & tiến trình**, bấm **Chạy 1 chu kỳ** khi trạm sẵn sàng. Trạm cấp một vật và dừng sau khi robot gắp, đặt vào khay rồi về vị trí chờ. Nhật ký giữ các mốc theo thứ tự thực tế từ camera và encoder đến lập quỹ đạo, điều khiển khớp, đồng tốc, gắp và thả. Chọn một mốc hoặc dùng nút lùi và tiến để đọc lại mã sau khi mô phỏng dừng.
+Ở tab **Code & tiến trình** hoặc **Teaching & chương trình**, bấm **Chạy 1 chu kỳ** khi trạm sẵn sàng. Trạm cấp một vật và tự dừng sau khi robot đặt vật rồi trở về vị trí chờ. Với chế độ vùng đệm mặc định, nhật ký ghi **13 mốc** theo thứ tự thực tế gồm cấp vật, camera, encoder, lập quỹ đạo, qua chốt, điều khiển khớp, tiếp cận, đồng tốc, gắp, chuyển vật, đặt, về chờ và hoàn tất. Thời gian tay gắp **1,00 s** được hiển thị riêng với thời gian từ lúc cấp vật đến khi kết thúc.
 
-Khung **Toàn bộ mã** đọc trực tiếp tệp `dist/simulation.mjs` và hiển thị số dòng. Khi bật **Theo dõi tự động**, các dòng liên quan đến mốc đang chạy được tô sáng. Có thể chuyển sang **Đoạn liên quan** để tập trung vào lệnh đang xem. Ví dụ ở mốc gắp, đối chiếu điều kiện `aligned` với sai số bắt gắp đang hiển thị. Thêm `#code` vào địa chỉ cục bộ để mở thẳng mục này.
+Khung **Toàn bộ mã** hiển thị `dist/simulation.mjs` kèm số dòng. Bật **Theo dõi tự động** để tô sáng những dòng liên quan đến mốc đang chạy hoặc chuyển sang **Đoạn đang chạy** để thu gọn khung. Sau khi trạm dừng, chọn một mốc trong nhật ký hoặc dùng **Bước trước / Bước sau** để xem lại. Ví dụ ở mốc gắp, đối chiếu điều kiện `aligned` với sai số lúc gắp. Thêm `#code` vào địa chỉ đang mở để đến thẳng tab này.
 
 ### Teaching điểm–điểm và sửa chương trình
 
-Mở **Teaching & chương trình** khi trạm sẵn sàng hoặc tạm dừng ở pha chờ cấp vật. Bảng bên phải cảnh 3D có trình soạn thảo, danh sách điểm, tín hiệu I/O và mã theo chu kỳ. Cụm phím chạy tay hỗ trợ từng khớp hoặc X, Y, Z, yaw. Nhấn một lần để tiến một bước, hoặc nhấn giữ để lặp bước. Từ bảng này có thể bấm **Chạy 1 chu kỳ** để ghi lại toàn bộ lượt gắp–đặt thực tế.
+Mở **Teaching & chương trình** khi trạm sẵn sàng hoặc tạm dừng ở pha chờ cấp vật. Bảng bên phải cảnh 3D có các thẻ **Chương trình**, **Điểm dạy**, **Tín hiệu I/O** và **Code chu kỳ**. Cụm phím **Điều khiển tay** hỗ trợ chế độ theo khớp J1–J4 hoặc theo tọa độ TCP X, Y, Z, yaw. Nhấn một lần để tiến một bước, hoặc nhấn giữ để lặp bước.
 
-1. Chọn **Chỉnh tay TCP** để đưa đầu gắp tới tư thế muốn lưu. Quay lại tab Teaching và bấm **Lưu TCP hiện tại**. Bạn cũng có thể nhập trực tiếp X, Y, Z (mm) và yaw (độ) rồi bấm **Lưu tọa độ**.
+1. Dùng cụm **Điều khiển tay** để đưa đầu gắp tới tư thế mong muốn. Trong **Điểm dạy**, bấm **Lưu TCP hiện tại**. Bạn cũng có thể nhập trực tiếp X, Y, Z (mm) và yaw (độ) rồi bấm **Lưu tọa độ**.
 2. Chọn một điểm trong bảng để chỉnh tọa độ hoặc bấm **Chạy tới điểm**. Các điểm có tên `P001`, `P002`, v.v. Thêm **Điểm mới** khi cần lưu một tư thế khác.
-3. Sửa các lệnh trong **Chương trình robot**, rồi bấm **Chạy chương trình** hoặc **Chạy từng lệnh**. **Nạp mẫu** đưa vào chương trình diễn tập từ tư thế chờ, qua điểm gắp và điểm đặt, rồi về tư thế chờ. Dòng hiện tại được tô sáng. Có thể tạm dừng, dừng ở tư thế hiện tại hoặc bật **Chạy lặp**.
+3. Bấm **Nạp mẫu** trong thẻ **Chương trình** để thử đường đi qua điểm gắp và điểm đặt rồi về vị trí chờ. Sửa mã lệnh theo các điểm đã lưu và bấm **Chạy chương trình** hoặc **Chạy từng lệnh**. Dòng đang thực thi được tô sáng ngay trong khung mã. Có thể tạm dừng, dừng ở tư thế hiện tại hoặc bật **Chạy lặp**.
 
 ```text
 MOVJ P001 V=30
@@ -67,6 +66,8 @@ Có thể tạo riêng tệp HTML bằng `python build_offline.py` hoặc `node 
 
 | Phép thử | Thao tác | Dấu hiệu cần quan sát |
 |---|---|---|
+| **Ghi mã một lượt gắp** | Bấm **Chạy 1 chu kỳ** trong **Code & tiến trình** hoặc **Teaching & chương trình**. | Một vật vào khay. Trạm tự dừng. Nhật ký giữ đủ 13 mốc với vùng đệm mặc định và cho phép xem mã của từng mốc. |
+| **Chạy chương trình đã dạy** | Trong **Teaching & chương trình → Chương trình**, chọn **Nạp mẫu** và **Chạy từng lệnh**. | Robot đi tới điểm trong lệnh, dừng sau bước và tô sáng dòng vừa thực thi. |
 | **Tự động hóa cả lô** | Nhập 12 vật và bấm **Chạy sản xuất tự động**. Thử tiếp với 24 vật và bật **Có sản phẩm lỗi**. | Trạm tự cấp, nhận dạng, gắp, đặt và loại sản phẩm. Đối chiếu bộ đếm hai khay đạt, khay lỗi, số bỏ lỡ và số còn lại. |
 | **Nhiều vật cùng lúc** | Nhập 12 vật và bấm **Thử nhiều vật**. | Sáu vật cùng xuất hiện trên băng gắp. Robot lấy từng vật, ưu tiên vật sắp ra khỏi vùng gắp. Theo dõi **Đồng thời vùng gắp** để kiểm tra số vật hiện diện cùng lúc. |
 | **Vùng đệm ùn tắc** | Chọn **Có vùng đệm · 1 giây**, bấm **Thử ùn tắc**. | Mô phỏng cấp 18 vật rồi tạm dừng khi sáu vật đã dồn trước tấm chặn trong suốt. Bấm **Chạy tiếp** để xem cảm biến và cơ cấu cấp lần lượt một vật. |
@@ -257,7 +258,7 @@ Trong ca 24 vật, tay đẩy loại sản phẩm số **8, 16 và 24**. Năng s
 
 Phép thử ùn tắc giữ sáu vật trước chốt và 12 vật chờ cấp. Sau khi chạy tiếp, cả 18 vật được gắp. Phép thử dừng khẩn giữa hành trình đẩy cho kết quả hai vật vào khay đạt, một vật vào khay lỗi và không bỏ lỡ.
 
-Có thể chạy **bộ kiểm thử JavaScript** trong thư mục dự án bằng `node --test`. Bộ kiểm thử bao phủ động học, chạy tay theo tọa độ, quỹ đạo đón vật, ảnh giả lập, vùng đệm, xử lý nhiều vật, tay đẩy và thống kê cuối lô.
+Có thể chạy **bộ kiểm thử JavaScript** trong thư mục dự án bằng `node --test`. Bộ kiểm thử bao phủ động học, chạy tay, lệnh Teaching, quỹ đạo đón vật, vùng đệm, tay đẩy và việc dừng đúng sau một chu kỳ. Chạy `python -m unittest discover -s test -p test_launcher.py` để kiểm tra đóng gói HTML và trình phục vụ HTTP. [Mã kiểm thử Python](test/test_launcher.py)
 
 **Khi bảo vệ đồ án**, có thể dùng phép thử nhiều vật để giải thích cách trạm tự xử lý một lô. Chỉ số **Đồng thời vùng gắp** xác nhận có nhiều vật trên băng. Bộ đếm từng khay cho biết kết quả phân loại. Bật **Nhận dạng và căn hướng q4** để đối chiếu góc vật trong ảnh, góc đầu gắp lúc tiếp xúc và hướng chuẩn khi đặt.
 
@@ -270,6 +271,8 @@ Các số đo trên thuộc mô hình mô phỏng với khâu cứng, ảnh đã
 | `start_scara.py`, `Start-SCARA.bat`, `serve.py`, `build_offline.py` | Khởi động Python, tạo bản HTML từ thư mục `dist/` và hỗ trợ chạy máy chủ HTTP cục bộ. |
 | `dist/index.html`, `dist/app.mjs` | Giao diện vận hành và kết nối các khối mô phỏng. |
 | `dist/simulation.mjs` | Động học, động lực học, điều khiển và chu kỳ đón vật. |
+| `dist/teaching-panel.mjs` | Điểm dạy, kiểm tra lệnh, chạy chương trình và đánh dấu dòng thực thi. |
+| `dist/code-progress.mjs` | Trình xem toàn bộ mã và xem lại các mốc của từng chu kỳ. |
 | `dist/trajectory.mjs`, `dist/collision.mjs` | Nội suy quỹ đạo và kiểm tra khoảng hở quanh trụ. |
 | `dist/vision.mjs`, `dist/vision-panel.mjs` | Ảnh RGB tổng hợp, nhận dạng và hiển thị kết quả phân loại. |
 | `dist/scene.mjs`, `dist/workspace.mjs` | Cảnh 3D và vùng làm việc của đầu gắp. |
