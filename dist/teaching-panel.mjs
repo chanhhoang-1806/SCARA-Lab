@@ -4,21 +4,32 @@ const storageKey = 'scara-teaching-v1';
 const scale = [1000, 1000, 1000, 180 / Math.PI];
 const samplePoints = {
   P001: [0.28, -0.13, 0.22, 0],
-  P002: [0.32, -0.10, 0.20, 0.20],
-  P003: [0.30, -0.17, 0.215, 0],
+  P002: [0.31, 0.145, 0.215, 0],
+  P003: [0.31, 0.145, 0.128, 0],
+  P004: [0.19, -0.19, 0.215, 0],
+  P005: [0.19, -0.19, 0.125, 0],
 };
 const pointNamePattern = /^P\d{3,}$/;
 const format = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
 const formatCoordinate = (value) => format.format(Math.abs(value) < 0.005 ? 0 : value);
 const readNumber = (value) => Number(value.replace(',', '.'));
 const validPose = (pose) => Array.isArray(pose) && pose.length === 4 && [...pose].every(Number.isFinite);
-const sampleSource = ([first, second, third]) => [
-  '# Chạy điểm–điểm theo các biến tọa độ đã lưu',
-  'MOVJ ' + first + ' V=50',
-  'MOVJ ' + second + ' V=45',
-  'WAIT 0.5',
-  'MOVJ ' + third + ' V=35',
-  'MOVJ ' + first + ' V=50',
+const sampleSource = ([home, abovePick, pick, aboveTray, tray]) => [
+  '# Diễn tập đường đi qua các điểm gắp–đặt',
+  '# Tư thế chờ và tiếp cận băng tải',
+  'MOVJ ' + home + ' V=50',
+  'MOVJ ' + abovePick + ' V=60',
+  '# Hạ xuống điểm gắp, chờ rồi nâng lên',
+  'MOVJ ' + pick + ' V=25',
+  'WAIT 0.30',
+  'MOVJ ' + abovePick + ' V=35',
+  '# Chuyển tới khay, hạ xuống điểm đặt',
+  'MOVJ ' + aboveTray + ' V=55',
+  'MOVJ ' + tray + ' V=25',
+  'WAIT 0.20',
+  '# Nâng lên và quay về điểm chờ',
+  'MOVJ ' + aboveTray + ' V=35',
+  'MOVJ ' + home + ' V=55',
   'END',
 ].join('\n');
 
@@ -37,7 +48,7 @@ export function parseTeachProgram(source, points = {}) {
     if (!code) continue;
     if (commands.at(-1)?.kind === 'end') throw lineError(line, 'Lệnh phải đặt trước END.');
 
-    const move = /^MOVJ\s+(P\d{3,})(?:\s+V\s*=\s*([+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)))?$/.exec(code);
+    const move = /^MOVJ\s+(P\d{3,})(?:\s+VJ?\s*=\s*([+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)))?$/.exec(code);
     const wait = /^WAIT\s+([+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+))$/.exec(code);
     if (move) {
       const point = move[1];
@@ -69,7 +80,8 @@ function loadSaved() {
   } catch {
     // Teaching works for the current page even when the browser blocks local storage.
   }
-  return { points: { ...samplePoints }, source: sampleSource(Object.keys(samplePoints)), next: 4, loop: false };
+  const ids = Object.keys(samplePoints);
+  return { points: { ...samplePoints }, source: sampleSource(ids), next: ids.length + 1, loop: false };
 }
 
 function showText(node, text) {
@@ -124,7 +136,8 @@ export function createTeachingPanel({ sim, onRefresh, onJog }) {
 
   function manualReady() {
     const { running, fault, vacuumOn, liveFeed, phase, teaching } = sim.state;
-    return !teaching && !running && !fault && !vacuumOn && (!liveFeed || phase === 'feeding')
+    return !teaching && !running && !fault && !vacuumOn && sim.state.codeCycle?.status !== 'running'
+      && (!liveFeed || phase === 'feeding')
       && (phase === 'ready' || phase === 'feeding');
   }
 
@@ -179,6 +192,15 @@ export function createTeachingPanel({ sim, onRefresh, onJog }) {
     writeStatus(pointStatus, 'Đã lưu ' + name + '.', 'success');
   }
 
+  function revealSourceLine() {
+    if (!shownLine || codeLines.hidden) return;
+    const lineBox = shownLine.getBoundingClientRect();
+    const container = codeLines.getBoundingClientRect();
+    if (lineBox.top < container.top || lineBox.bottom > container.bottom) {
+      codeLines.scrollTop += lineBox.top - container.top;
+    }
+  }
+
   function showSourceLine(line, isError = false) {
     if (shownLine) {
       shownLine.classList.remove('is-active', 'is-error');
@@ -188,11 +210,7 @@ export function createTeachingPanel({ sim, onRefresh, onJog }) {
     if (shownLine) {
       shownLine.classList.add(isError ? 'is-error' : 'is-active');
       shownLine.setAttribute('aria-current', 'step');
-      const lineBox = shownLine.getBoundingClientRect();
-      const container = codeLines.getBoundingClientRect();
-      if (lineBox.top < container.top || lineBox.bottom > container.bottom) {
-        codeLines.scrollTop += lineBox.top - container.top;
-      }
+      revealSourceLine();
     }
     showText(activeLine, line ? 'Dòng ' + line : '—');
   }
@@ -390,6 +408,10 @@ export function createTeachingPanel({ sim, onRefresh, onJog }) {
     const busy = Boolean(session) || sim.state.teaching;
     const available = manualReady();
     const executingProgram = session?.kind === 'program';
+    const switchSource = source.hidden !== executingProgram;
+    source.hidden = executingProgram;
+    codeLines.hidden = !executingProgram;
+    if (switchSource) revealSourceLine();
     const canRun = executingProgram ? session.paused : !busy && available;
     capture.disabled = busy || !available;
     add.disabled = save.disabled = restore.disabled = loop.disabled = busy;

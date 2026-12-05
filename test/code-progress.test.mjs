@@ -41,3 +41,41 @@ test('the code viewer follows the running simulation through capture, placement,
   assert.ok(sim.inject('estop'));
   assert.equal(selectCodeStage(state), 'safety');
 });
+
+test('one code cycle shows the actual stages and stops with one part placed', () => {
+  const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'buffered' });
+  const { state } = sim;
+  assert.ok(sim.canStartCodeCycle());
+  assert.ok(sim.startCodeCycle());
+  assert.equal(sim.addProducts(1), false);
+
+  sim.tick(0.04);
+  assert.ok(sim.pause());
+  const pausedAt = state.elapsed;
+  sim.tick(0.2);
+  assert.equal(state.elapsed, pausedAt);
+  assert.equal(sim.canStartCodeCycle(), false);
+  assert.ok(sim.start());
+
+  for (let i = 0; i < 1000 && state.running; i += 1) sim.tick(0.01);
+  assert.equal(state.running, false);
+  assert.equal(state.placed, 1);
+  assert.equal(state.codeCycle.status, 'complete');
+  assert.equal(state.codeCycle.motionDuration, 1);
+  const milestones = [
+    'feed', 'vision', 'encoder', 'plan', 'gate', 'control', 'approach',
+    'tracking', 'pick', 'transfer', 'place', 'retreat', 'finish',
+  ];
+  assert.deepEqual(state.codeCycle.steps.map(({ stage }) => stage), milestones);
+
+  const source = readFileSync(new URL('../dist/simulation.mjs', import.meta.url), 'utf8');
+  const snippets = buildCodeSnippets(source);
+  for (const [index, event] of state.codeCycle.steps.entries()) {
+    assert.ok(snippets[event.stage], `Missing source for ${event.stage}`);
+    assert.ok(event.time >= (state.codeCycle.steps[index - 1]?.time ?? 0));
+  }
+
+  sim.tick(0.5);
+  assert.equal(state.placed, 1);
+  assert.ok(sim.canStartCodeCycle());
+});

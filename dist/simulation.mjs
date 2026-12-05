@@ -559,6 +559,7 @@ export function createSimulation(initial = {}) {
     beltSpeed: NORMAL_SPEED, armSpeed: 1, baseArmSpeed: 1, pendingArmSpeed: null, mode: 'ctc', payload: 1.5, guardEnabled: true,
     obstaclePreset: 'none', obstacles: obstaclePresets.none, objective: 'travel', profile: 'quintic',
     running: false, time: 0, elapsed: 0, cycle: 1, cycleCount: 0,
+    codeCycle: null,
     liveFeed: false, pendingProducts: 0, batchComplete: false, beltItems: [], missed: 0,
     feedMode: initial.feedMode === 'buffered' ? 'buffered' : 'free',
     compactCycle: false, lastCycleDuration: null,
@@ -731,7 +732,37 @@ export function createSimulation(initial = {}) {
     if (score(otherHome, -homeElbow) > currentCoverage) state.q = otherHome;
   }
 
+  function traceCodeStep(stage, cycleTime = state.time) {
+    const trace = state.codeCycle;
+    if (trace?.status !== 'running' || trace.steps.some((step) => step.stage === stage)) return;
+    trace.steps.push({ stage, time: state.elapsed - trace.startedAt, cycleTime });
+  }
+
+  function finishCodeCycle(status, message) {
+    const trace = state.codeCycle;
+    if (trace?.status !== 'running') return;
+    if (status === 'complete') traceCodeStep('finish', trace.motionDuration);
+    Object.assign(trace, { status, finishedAt: state.elapsed, message });
+  }
+
+  function canStartCodeCycle() {
+    return !state.running && !state.fault && !state.teaching && !state.vacuumOn
+      && state.codeCycle?.status !== 'running' && !state.pendingProducts && !state.beltItems.length
+      && ((!started && !state.liveFeed && state.phase === 'ready') || (state.batchComplete && state.phase === 'feeding'));
+  }
+
+  function startCodeCycle() {
+    if (!canStartCodeCycle()) return false;
+    state.codeCycle = { status: 'running', startedAt: state.elapsed, finishedAt: null, motionDuration: null, steps: [] };
+    return enqueueProducts(1);
+  }
+
   function addProducts(count) {
+    if (state.codeCycle?.status === 'running') return false;
+    return enqueueProducts(count);
+  }
+
+  function enqueueProducts(count) {
     if (state.teaching || !Number.isSafeInteger(count) || count <= 0) return false;
     const pending = state.pendingProducts + count;
     if (!Number.isSafeInteger(pending)) return false;
@@ -795,7 +826,8 @@ export function createSimulation(initial = {}) {
 
   function startGroupBatch(count, production, defects) {
     if (!Number.isSafeInteger(count) || count < 2 || state.feedMode !== 'buffered' || !state.visionEnabled
-        || state.fault || state.running || state.teaching || (started && !state.batchComplete)) return false;
+        || state.fault || state.running || state.teaching || state.codeCycle?.status === 'running'
+        || (started && !state.batchComplete)) return false;
     overfeed = { requested: 0, baseline: overfeedCounters(), peakBuffer: 0, peakPick: 0,
       lastReleasedGroup: 0, releaseGroups: 0, pickBeltTravel: 0, packedSince: null, motion: null,
       pickFrom: 0, pickSpeed: OVERFEED_PICK_SPEED, firstPartId: state.liveFeed ? nextPartId : state.workpiece.id, result: null,
@@ -933,6 +965,7 @@ export function createSimulation(initial = {}) {
     nextPartId += 1;
     state.pendingProducts -= 1;
     state.beltItems.push(item);
+    traceCodeStep('feed');
   }
 
   function scanProduct(item) {
@@ -945,6 +978,7 @@ export function createSimulation(initial = {}) {
     item.scanX = item.x;
     item.heldTravel = 0;
     item.status = accepted ? 'tracked' : 'rejected';
+    traceCodeStep('vision');
     if (!accepted) {
       state.rejected += 1;
       log('reject', 'Sản phẩm #' + item.id + ' lỗi sẽ đi đến tay đẩy.', 'warn');
@@ -964,6 +998,7 @@ export function createSimulation(initial = {}) {
     const contactOffset = -Math.min(...partOutline(item.shape).map(([x, y]) => x * sin + y * cos)) + 0.0006;
     item.x = rejectStation.x;
     rejectMotion = { item, contactOffset, elapsed: 0, y: item.y, z: item.z };
+    traceCodeStep('reject');
     log('rejectPush', 'Tay đẩy đang loại sản phẩm #' + item.id + '.');
   }
 
@@ -1068,6 +1103,7 @@ export function createSimulation(initial = {}) {
     const originEncoder = bulk ? item.pickOriginEncoder : item.camera.encoder;
     const measuredX = x === undefined ? originX + beltDirection * (encoder - originEncoder) * ENCODER_PITCH + heldTravel
       : x + item.camera.x - item.scanX;
+    traceCodeStep('encoder');
     const camera = bulk || x !== undefined || heldTravel > EPS
       ? { ...item.camera, trackingX: measuredX, encoder, pickEncoder: bulk }
       : item.camera;
@@ -1081,6 +1117,7 @@ export function createSimulation(initial = {}) {
       else next = planProduct(state.baseArmSpeed, settings, conveyorSpeed);
       if (next.plan) state.pendingArmSpeed = null;
     }
+    if (next.plan) traceCodeStep('plan');
     return { next, camera, pickPose, placePose };
   }
 
@@ -1092,6 +1129,7 @@ export function createSimulation(initial = {}) {
     state.cycle = state.cycleCount + 1;
     Object.assign(state, { workpiece: item, pickPose, placePose, detection: camera, cameraFrame: camera.frame });
     loadPlan(next, true);
+    if (state.codeCycle?.status === 'running') state.codeCycle.motionDuration = plan.duration;
     Object.assign(state, { camera, queueLength: 1 });
     state.object.status = 'tracked';
     setActiveSpeed(next.armSpeed);
@@ -1163,6 +1201,7 @@ export function createSimulation(initial = {}) {
     bufferMotion = null;
     state.bufferPusher = 0;
     state.bufferReleased += 1;
+    traceCodeStep('gate');
     log('bufferFeed', 'Cảm biến xác nhận và chốt đã cấp một sản phẩm #' + item.id + '.');
     if (pick) {
       pick.camera.encoder = state.encoder;
@@ -1271,6 +1310,7 @@ export function createSimulation(initial = {}) {
     teachingMove = null;
     Object.assign(state, { running: false, elapsed: 0, cycle: 1, cycleCount: 0, picked: 0, placed: 0, rejected: 0,
       encoder: 0, beltTravel: 0, armSpeed, baseArmSpeed: armSpeed, pendingArmSpeed: null, fault: null, events: [],
+      codeCycle: null,
       teaching: false, teachingMoving: false,
       rejectPusher: 0, rejectEjected: 0, rejectTrayItem: null,
       bufferPusher: 0, bufferPusherY: objectStart[1], bufferReleased: 0,
@@ -1365,6 +1405,8 @@ export function createSimulation(initial = {}) {
     state.running = false;
     pendingTime = 0;
     if (state.teaching) endTeaching();
+    traceCodeStep('safety');
+    finishCodeCycle('failed', message);
     log(kind, message, 'error');
   }
 
@@ -1374,6 +1416,7 @@ export function createSimulation(initial = {}) {
       state.rejected += 1;
     }
     state.queueLength = 0;
+    traceCodeStep('reject');
     log('reject', message, 'warn');
   }
 
@@ -1437,7 +1480,9 @@ export function createSimulation(initial = {}) {
     if (state.phaseIndex !== sample.phase) {
       state.phase = PHASES[sample.phase];
       state.phaseIndex = sample.phase;
+      if (state.phase === 'approach') traceCodeStep('approach');
       if (state.phase === 'tracking' && state.queueLength) {
+        traceCodeStep('tracking');
         log('tracking', 'Đầu gắp đồng tốc với băng tải.');
       }
     }
@@ -1448,6 +1493,7 @@ export function createSimulation(initial = {}) {
         state.captureError = Math.hypot(state.tcp[0] - state.object.x, state.tcp[1] - state.object.y, state.tcp[2] - state.object.z);
         const aligned = state.captureError < 0.004 && beltVelocityError(state.q, state.dq, plan.speed) < 0.035
           && (!state.visionEnabled || orientationError(state.tcp[3], state.object.yaw, state.object.shape) < 3 * RAD);
+        traceCodeStep('pick');
         if (vacuumPending || !aligned) {
           vacuumPending = false;
           if (state.liveFeed && state.feedMode === 'buffered') {
@@ -1470,6 +1516,7 @@ export function createSimulation(initial = {}) {
         log('capture', 'Đã xác nhận phôi trên giác hút.', 'success');
       }
     }
+    if (state.phase === 'transfer' && state.vacuumOn) traceCodeStep('transfer');
     if (!released && state.time >= plan.releaseTime - EPS) {
       released = true;
       if (state.vacuumOn) {
@@ -1488,12 +1535,14 @@ export function createSimulation(initial = {}) {
           if (state.placedItems.length > 8) state.placedItems.shift();
         }
         state.placed += 1;
+        traceCodeStep('place');
         if (state.visionEnabled) state.object.status = 'placed';
         else Object.assign(state.object, poseObject(state.tcp, 'placed'));
         log('release', state.visionEnabled ? 'Đã đặt vật đúng hướng vào ' + sortingTrays[state.camera.color].name
           + ' · sai số góc ' + (state.placementError.yaw * 180 / Math.PI).toFixed(2) + '°.' : 'Đã thả phôi vào khay nhận.', 'success');
       }
     }
+    if (state.phase === 'retreat') traceCodeStep('retreat');
   }
 
   function tick(dt) {
@@ -1517,6 +1566,10 @@ export function createSimulation(initial = {}) {
             pendingTime = 0;
             log('batchComplete', 'Băng tải đã hết sản phẩm.', 'success');
             finishOverfeedTest();
+            if (state.codeCycle?.status === 'running') {
+              if (state.codeCycle.steps.some((step) => step.stage === 'place')) finishCodeCycle('complete');
+              else finishCodeCycle('failed', 'Vật không được đặt vào khay trong chu kỳ đã chọn.');
+            }
             break;
           }
           advanceOverfeedTest();
@@ -1533,6 +1586,7 @@ export function createSimulation(initial = {}) {
       if (plan) {
         const ref = samplePlan(plan, state.time);
         const previous = state.q;
+        if (state.time <= EPS) traceCodeStep('control');
         integrate(state, ref, h, integral);
         if (state.obstacles.length && obstacleClearance(state.q, state.obstacles, geometry, state.vacuumOn).distance <= 0) {
           state.q = previous;
@@ -1586,7 +1640,7 @@ export function createSimulation(initial = {}) {
   }
 
   function configure(options = {}) {
-    if (state.teaching || !options || typeof options !== 'object') return false;
+    if (state.teaching || state.codeCycle?.status === 'running' || !options || typeof options !== 'object') return false;
     if (state.fault?.kind === 'buffer' && Object.keys(options).every((key) => ['obstaclePreset', 'objective', 'profile'].includes(key))) {
       const { obstaclePreset = state.obstaclePreset, objective = state.objective, profile = state.profile } = options;
       if (!Object.hasOwn(obstaclePresets, obstaclePreset) || !['travel', 'energy'].includes(objective)
@@ -1702,7 +1756,8 @@ export function createSimulation(initial = {}) {
   }
 
   function canMoveManually() {
-    return !state.teaching && !state.running && !state.fault && !state.vacuumOn && (!state.liveFeed || state.phase === 'feeding');
+    return !state.teaching && !state.running && !state.fault && !state.vacuumOn
+      && state.codeCycle?.status !== 'running' && (!state.liveFeed || state.phase === 'feeding');
   }
 
   function withinJogGuard(q) {
@@ -1874,5 +1929,5 @@ export function createSimulation(initial = {}) {
   reset();
   return { state, tick, start, startAutoFeed, fillBufferForDemo, startOverfeedTest, startProduction,
     pause, reset, configure, addProducts, inject, clearFault, jog, moveTcp,
-    beginTeaching, beginTeachingMove, tickTeaching, endTeaching };
+    beginTeaching, beginTeachingMove, tickTeaching, endTeaching, canStartCodeCycle, startCodeCycle };
 }

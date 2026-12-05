@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#142332">
   <title>SCARA Lab · Dây chuyền gắp trên băng tải</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=teaching-ptp">
+  <link rel="stylesheet" href="styles.css?v=cycle-code">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -390,41 +390,58 @@
     <section id="code-panel" hidden aria-labelledby="code-title">
       <div class="page-head trace-page-head">
         <h1 id="code-title">Code &amp; tiến trình</h1>
-        <button type="button" class="button primary" id="code-start"><svg aria-hidden="true"><use href="#i-play"/></svg><span>Chạy tự động</span></button>
+        <div class="trace-actions" role="group" aria-label="Điều khiển mô phỏng">
+          <button type="button" class="button primary" id="code-single"><svg aria-hidden="true"><use href="#i-play"/></svg>Chạy 1 chu kỳ</button>
+          <button type="button" class="button secondary" id="code-start"><svg aria-hidden="true"><use href="#i-play"/></svg><span>Chạy tự động</span></button>
+        </div>
       </div>
 
-      <section class="card trace-run" aria-label="Trạng thái chu kỳ">
-        <div class="trace-run-summary">
-          <div><span class="trace-label">Pha hiện tại</span><strong id="code-phase">Sẵn sàng</strong></div>
-          <span id="code-cycle-progress">0%</span>
-        </div>
-        <progress id="code-progress-bar" max="1" value="0" aria-label="Tiến độ chu kỳ">0%</progress>
-        <dl class="trace-metrics">
-          <div><dt>Thời gian mô phỏng</dt><dd id="code-time">0,00 s</dd></div>
-          <div><dt>Vật đang xử lý</dt><dd id="code-part">—</dd></div>
-          <div><dt id="code-encoder-label">Encoder băng cấp</dt><dd id="code-encoder">0 xung</dd></div>
-          <div class="trace-pose"><dt>TCP · X / Y / Z / yaw</dt><dd id="code-pose">—</dd></div>
-          <div><dt>Sai số lúc gắp</dt><dd id="code-capture">—</dd></div>
-        </dl>
-      </section>
-
-      <div class="trace-layout">
-        <section class="card trace-stages-card" aria-labelledby="code-stages-title">
-          <div class="card-head"><h2 id="code-stages-title">Các bước mô phỏng</h2></div>
-          <div class="trace-stage-list" id="code-stages"></div>
-        </section>
-        <section class="card trace-viewer" aria-labelledby="code-viewer-title">
-          <div class="card-head trace-viewer-head">
-            <div><h2 id="code-viewer-title">Mã nguồn đang xem</h2><p id="code-source-label">Đang tải mã nguồn</p></div>
-            <label class="trace-follow"><input type="checkbox" id="code-follow" aria-controls="code-lines" checked>Theo dõi tự động</label>
+      <div id="code-content">
+        <section class="card trace-run" aria-label="Trạng thái chu kỳ">
+          <div class="trace-run-summary">
+            <div><span class="trace-label">Pha hiện tại</span><strong id="code-phase">Sẵn sàng</strong></div>
+            <span id="code-cycle-progress">0%</span>
           </div>
-          <pre class="trace-source" id="code-source" tabindex="0" aria-label="Đoạn mã JavaScript"><code id="code-lines"></code></pre>
-          <p class="trace-description" id="code-description"></p>
+          <progress id="code-progress-bar" max="1" value="0" aria-label="Tiến độ chu kỳ">0%</progress>
+          <dl class="trace-metrics">
+            <div><dt>Thời gian mô phỏng</dt><dd id="code-time">0,00 s</dd></div>
+            <div><dt>Vật đang xử lý</dt><dd id="code-part">—</dd></div>
+            <div><dt id="code-encoder-label">Encoder băng cấp</dt><dd id="code-encoder">0 xung</dd></div>
+            <div class="trace-pose"><dt>TCP · X / Y / Z / yaw</dt><dd id="code-pose">—</dd></div>
+            <div><dt>Sai số lúc gắp</dt><dd id="code-capture">—</dd></div>
+          </dl>
         </section>
-        <section class="card trace-events-card" aria-labelledby="code-events-title">
-          <div class="card-head"><h2 id="code-events-title">Nhật ký</h2></div>
-          <ol class="event-log" id="code-events"><li class="event-placeholder">Chưa có sự kiện.</li></ol>
-        </section>
+
+        <div class="trace-layout">
+          <section class="card trace-cycle-card" aria-labelledby="code-cycle-title">
+            <div class="card-head"><h2 id="code-cycle-title">Tiến trình một chu kỳ</h2></div>
+            <p id="code-cycle-trace-status" class="trace-cycle-status" role="status">Bấm Chạy 1 chu kỳ để ghi các bước.</p>
+            <ol class="trace-cycle-list" id="code-cycle-steps" aria-label="Các bước đã ghi theo thứ tự"></ol>
+            <div class="trace-cycle-controls" role="group" aria-label="Xem lại chu kỳ">
+              <button type="button" class="button secondary" id="code-prev-step" aria-controls="code-lines code-cycle-steps" disabled>Bước trước</button>
+              <button type="button" class="button secondary" id="code-next-step" aria-controls="code-lines code-cycle-steps" disabled>Bước sau</button>
+            </div>
+          </section>
+          <section class="card trace-stages-card" aria-labelledby="code-stages-title">
+            <div class="card-head"><h2 id="code-stages-title">Các bước mô phỏng</h2></div>
+            <div class="trace-stage-list" id="code-stages"></div>
+          </section>
+          <section class="card trace-viewer" aria-labelledby="code-viewer-title">
+            <div class="card-head trace-viewer-head">
+              <div><h2 id="code-viewer-title">Mã nguồn đang xem</h2><p id="code-source-label">Đang tải mã nguồn</p></div>
+              <div class="trace-viewer-controls">
+                <label class="trace-source-mode"><span class="sr-only">Phạm vi mã nguồn</span><select id="code-source-mode" aria-controls="code-lines"><option value="full" selected>Toàn bộ mã</option><option value="excerpt">Đoạn đang chạy</option></select></label>
+                <label class="trace-follow"><input type="checkbox" id="code-follow" aria-controls="code-lines" checked>Theo dõi tự động</label>
+              </div>
+            </div>
+            <pre class="trace-source" id="code-source" tabindex="0" aria-label="Đoạn mã JavaScript"><code id="code-lines"></code></pre>
+            <p class="trace-description" id="code-description"></p>
+          </section>
+          <section class="card trace-events-card" aria-labelledby="code-events-title">
+            <div class="card-head"><h2 id="code-events-title">Nhật ký</h2></div>
+            <ol class="event-log" id="code-events"><li class="event-placeholder">Chưa có sự kiện.</li></ol>
+          </section>
+        </div>
       </div>
     </section>
     <section id="teaching-panel" hidden aria-labelledby="teaching-title">
@@ -433,71 +450,118 @@
           <h1 id="teaching-title">Teaching &amp; chương trình</h1>
           <p class="page-desc">Lưu các tư thế đầu gắp rồi viết chương trình di chuyển qua từng điểm.</p>
         </div>
-        <div class="teaching-actions" role="group" aria-label="Liên động an toàn">
-          <button type="button" class="button danger" id="teach-estop">Dừng khẩn</button>
-          <button type="button" class="button secondary" id="teach-recover" disabled>Khôi phục</button>
-        </div>
       </div>
       <div class="teaching-layout">
         <div id="teaching-viewport" class="teaching-viewport"></div>
-        <section class="card teaching-points-card" aria-labelledby="teaching-points-title">
-          <div class="card-head teaching-card-head">
-            <div><h2 id="teaching-points-title">Teaching điểm–điểm</h2><p>Chọn một điểm đã lưu để xem, sửa hoặc chạy tới điểm đó.</p></div>
-            <button type="button" class="button secondary" id="teach-manual-link">Chỉnh tay TCP</button>
-          </div>
-          <div class="card-body teaching-points-body">
-            <dl class="teaching-readback"><dt>TCP hiện tại · X / Y / Z / yaw</dt><dd id="teach-tcp">—</dd></dl>
-            <form id="teach-point-form">
-              <div class="teaching-fields">
-                <label for="teach-x">X (mm)<input id="teach-x" type="number" step="any" inputmode="decimal" required></label>
-                <label for="teach-y">Y (mm)<input id="teach-y" type="number" step="any" inputmode="decimal" required></label>
-                <label for="teach-z">Z (mm)<input id="teach-z" type="number" step="any" inputmode="decimal" required></label>
-                <label for="teach-yaw">Yaw (°)<input id="teach-yaw" type="number" step="any" inputmode="decimal" required></label>
+        <section class="teaching-console" aria-label="Bàn điều khiển Teaching">
+          <div class="teaching-dock">
+            <div class="teaching-actions" role="group" aria-label="Điều khiển chu kỳ và liên động">
+              <button type="button" class="button primary" id="teach-single"><svg aria-hidden="true"><use href="#i-play"/></svg>Chạy 1 chu kỳ</button>
+              <button type="button" class="button secondary" id="teach-cycle-toggle" hidden><svg aria-hidden="true"><use href="#i-pause"/></svg><span>Tạm dừng</span></button>
+              <button type="button" class="button danger" id="teach-estop">Dừng khẩn</button>
+              <button type="button" class="button secondary" id="teach-recover" disabled>Khôi phục</button>
+            </div>
+            <section class="teaching-jog" aria-labelledby="teach-jog-title">
+              <div class="teaching-jog-head">
+                <h2 id="teach-jog-title">Điều khiển tay</h2>
+                <label>Hệ trục <select id="teach-jog-mode"><option value="joint" selected>Theo khớp</option><option value="tcp">Theo TCP</option></select></label>
               </div>
-              <div class="teaching-actions">
-                <button type="submit" class="button secondary" id="teach-save-point">Lưu tọa độ</button>
-                <button type="button" class="button secondary" id="teach-new-point">Điểm mới</button>
-                <button type="button" class="button secondary" id="teach-capture">Lưu TCP hiện tại</button>
+              <div class="teaching-jog-pad" id="teach-jog-pad" role="group" aria-label="Dịch chuyển theo trục">
+                <button type="button" data-teach-axis="0" data-teach-direction="-1"><span>J1 −</span></button>
+                <button type="button" data-teach-axis="0" data-teach-direction="1"><span>J1 +</span></button>
+                <button type="button" data-teach-axis="1" data-teach-direction="-1"><span>J2 −</span></button>
+                <button type="button" data-teach-axis="1" data-teach-direction="1"><span>J2 +</span></button>
+                <button type="button" data-teach-axis="2" data-teach-direction="-1"><span>J3 −</span></button>
+                <button type="button" data-teach-axis="2" data-teach-direction="1"><span>J3 +</span></button>
+                <button type="button" data-teach-axis="3" data-teach-direction="-1"><span>J4 −</span></button>
+                <button type="button" data-teach-axis="3" data-teach-direction="1"><span>J4 +</span></button>
               </div>
-            </form>
-            <div class="teaching-table-scroll" tabindex="0" role="region" aria-label="Bảng điểm Teaching">
-              <table class="teaching-table">
-                <thead><tr><th scope="col">Điểm</th><th scope="col">X (mm)</th><th scope="col">Y (mm)</th><th scope="col">Z (mm)</th><th scope="col">Yaw (°)</th></tr></thead>
-                <tbody id="teach-points"><tr><td colspan="5">Chưa lưu điểm nào.</td></tr></tbody>
-              </table>
-            </div>
-            <div class="teaching-actions">
-              <button type="button" class="button secondary" id="teach-go-point" disabled>Chạy tới điểm</button>
-              <button type="button" class="button danger" id="teach-remove" disabled>Xóa điểm</button>
-            </div>
-            <p id="teach-point-status" class="teaching-feedback" role="status"></p>
+              <p id="teach-jog-status" class="teaching-feedback" role="status"></p>
+            </section>
           </div>
-        </section>
-        <section class="card teaching-program-card" aria-labelledby="teaching-program-title">
-          <div class="card-head teaching-card-head">
-            <div><h2 id="teaching-program-title">Chương trình robot</h2><p>Nhập lệnh di chuyển theo điểm đã lưu và kiểm tra từng bước.</p></div>
-            <button type="button" class="button secondary" id="teach-reset-program">Nạp mẫu</button>
+          <nav class="teaching-tabs" aria-label="Chế độ Teaching">
+            <button type="button" data-teach-panel="program" aria-pressed="true" aria-controls="teach-pane-program">Chương trình</button>
+            <button type="button" data-teach-panel="points" aria-pressed="false" aria-controls="teach-pane-points">Điểm dạy</button>
+            <button type="button" data-teach-panel="io" aria-pressed="false" aria-controls="teach-pane-io">Tín hiệu I/O</button>
+            <button type="button" data-teach-panel="cycle" aria-pressed="false" aria-controls="teach-pane-cycle">Code chu kỳ</button>
+          </nav>
+          <div class="teaching-pane" id="teach-pane-points" hidden>
+            <section class="card teaching-points-card" aria-labelledby="teaching-points-title">
+              <div class="card-head teaching-card-head">
+                <div><h2 id="teaching-points-title">Teaching điểm–điểm</h2><p>Chọn một điểm đã lưu để xem, sửa hoặc chạy tới điểm đó.</p></div>
+                <button type="button" class="button secondary" id="teach-manual-link">Chỉnh tay TCP</button>
+              </div>
+              <div class="card-body teaching-points-body">
+                <dl class="teaching-readback"><dt>TCP hiện tại · X / Y / Z / yaw</dt><dd id="teach-tcp">—</dd></dl>
+                <form id="teach-point-form">
+                  <div class="teaching-fields">
+                    <label for="teach-x">X (mm)<input id="teach-x" type="number" step="any" inputmode="decimal" required></label>
+                    <label for="teach-y">Y (mm)<input id="teach-y" type="number" step="any" inputmode="decimal" required></label>
+                    <label for="teach-z">Z (mm)<input id="teach-z" type="number" step="any" inputmode="decimal" required></label>
+                    <label for="teach-yaw">Yaw (°)<input id="teach-yaw" type="number" step="any" inputmode="decimal" required></label>
+                  </div>
+                  <div class="teaching-actions">
+                    <button type="submit" class="button secondary" id="teach-save-point">Lưu tọa độ</button>
+                    <button type="button" class="button secondary" id="teach-new-point">Điểm mới</button>
+                    <button type="button" class="button secondary" id="teach-capture">Lưu TCP hiện tại</button>
+                  </div>
+                </form>
+                <div class="teaching-table-scroll" tabindex="0" role="region" aria-label="Bảng điểm Teaching">
+                  <table class="teaching-table">
+                    <thead><tr><th scope="col">Điểm</th><th scope="col">X (mm)</th><th scope="col">Y (mm)</th><th scope="col">Z (mm)</th><th scope="col">Yaw (°)</th></tr></thead>
+                    <tbody id="teach-points"><tr><td colspan="5">Chưa lưu điểm nào.</td></tr></tbody>
+                  </table>
+                </div>
+                <div class="teaching-actions">
+                  <button type="button" class="button secondary" id="teach-go-point" disabled>Chạy tới điểm</button>
+                  <button type="button" class="button danger" id="teach-remove" disabled>Xóa điểm</button>
+                </div>
+                <p id="teach-point-status" class="teaching-feedback" role="status"></p>
+              </div>
+            </section>
           </div>
-          <div class="card-body teaching-program-body">
-            <label class="sr-only" for="teach-source">Mã chương trình robot</label>
-            <textarea id="teach-source" rows="10" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="teach-program-help"></textarea>
-            <p id="teach-program-help" class="teaching-syntax"><code>MOVJ P001 V=50</code> chuyển động theo khớp · <code>WAIT 0.5</code> chờ 0,5 giây · <code>END</code> kết thúc.</p>
-            <div class="teaching-actions" role="group" aria-label="Chạy chương trình">
-              <button type="button" class="button primary" id="teach-run">Chạy chương trình</button>
-              <button type="button" class="button secondary" id="teach-step">Chạy từng lệnh</button>
-              <button type="button" class="button secondary" id="teach-pause" disabled>Tạm dừng</button>
-              <button type="button" class="button danger" id="teach-stop" disabled>Dừng</button>
-              <label class="teaching-loop"><input type="checkbox" id="teach-loop"> Chạy lặp</label>
-            </div>
-            <p id="teach-program-status" class="teaching-feedback" role="status">Sẵn sàng.</p>
-            <div class="teaching-line-head"><strong>Dòng đang chạy</strong><output id="teach-active-line">—</output></div>
-            <ol id="teach-lines" class="teaching-lines" aria-label="Theo dõi dòng lệnh"></ol>
+          <div class="teaching-pane" id="teach-pane-program">
+            <section class="card teaching-program-card" aria-labelledby="teaching-program-title">
+              <div class="card-head teaching-card-head">
+                <div><h2 id="teaching-program-title">Chương trình robot</h2><p>Nhập lệnh di chuyển theo điểm đã lưu và kiểm tra từng bước.</p></div>
+                <button type="button" class="button secondary" id="teach-reset-program">Nạp mẫu</button>
+              </div>
+              <div class="card-body teaching-program-body">
+                <div class="teaching-line-head"><strong>Dòng đang chạy</strong><output id="teach-active-line">—</output></div>
+                <label class="sr-only" for="teach-source">Mã chương trình robot</label>
+                <textarea id="teach-source" rows="10" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="teach-program-help"></textarea>
+                <ol id="teach-lines" class="teaching-lines" aria-label="Theo dõi dòng lệnh" tabindex="0" hidden></ol>
+                <p id="teach-program-help" class="teaching-syntax"><code>MOVJ P001 V=50</code> chuyển động theo khớp · <code>WAIT 0.5</code> chờ 0,5 giây · <code>END</code> kết thúc.</p>
+                <div class="teaching-actions" role="group" aria-label="Chạy chương trình">
+                  <button type="button" class="button primary" id="teach-run">Chạy chương trình</button>
+                  <button type="button" class="button secondary" id="teach-step">Chạy từng lệnh</button>
+                  <button type="button" class="button secondary" id="teach-pause" disabled>Tạm dừng</button>
+                  <button type="button" class="button danger" id="teach-stop" disabled>Dừng</button>
+                  <label class="teaching-loop"><input type="checkbox" id="teach-loop"> Chạy lặp</label>
+                </div>
+                <p id="teach-program-status" class="teaching-feedback" role="status">Sẵn sàng.</p>
+              </div>
+            </section>
           </div>
+          <div class="teaching-pane" id="teach-pane-io" hidden>
+            <section class="card teaching-signal-card" aria-labelledby="teaching-signals-title">
+              <div class="card-head"><h2 id="teaching-signals-title">Tín hiệu dây chuyền</h2></div>
+              <dl class="teaching-signals">
+                <div><dt>Băng tải</dt><dd id="teach-io-belt">—</dd></div>
+                <div><dt>Camera</dt><dd id="teach-io-camera">—</dd></div>
+                <div><dt>Vùng đệm</dt><dd id="teach-io-buffer">—</dd></div>
+                <div><dt>Hút chân không</dt><dd id="teach-io-vacuum">—</dd></div>
+                <div><dt>Loại lỗi</dt><dd id="teach-io-reject">—</dd></div>
+                <div><dt>Liên động</dt><dd id="teach-io-fault">—</dd></div>
+              </dl>
+            </section>
+          </div>
+          <div class="teaching-pane" id="teach-pane-cycle" hidden><div id="teach-cycle-host"></div></div>
         </section>
       </div>
     </section>
     <footer class="footer"><span>SCARA LAB <span>·</span> Đồ án EE3065</span><span>Đơn vị hiển thị mm, độ và giây · Mô phỏng học tập</span></footer>
   </main>
-  <script type="module" src="app.mjs?v=teaching-ptp"></script>
+  <script type="module" src="app.mjs?v=cycle-code"></script>
 </body>
 </html>

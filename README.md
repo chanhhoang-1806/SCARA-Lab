@@ -40,17 +40,17 @@ Robot dùng động học ngược để tìm góc khớp tương ứng, giữ n
 
 ### Theo dõi code và tiến trình
 
-Mở tab **Code & tiến trình** trên thanh điều hướng. Bạn có thể chạy, tạm dừng hoặc tiếp tục mô phỏng tại đây. Chế độ **Theo dõi tự động** chuyển tới đoạn JavaScript tương ứng với pha hiện tại. Chọn một bước để xem đoạn mã của bước đó trong khi bộ đếm thời gian, tọa độ TCP, encoder và nhật ký vẫn cập nhật. Khi bật lại **Theo dõi tự động**, khung mã trở về pha hiện tại.
+Ở tab **Code & tiến trình**, bấm **Chạy 1 chu kỳ** khi trạm sẵn sàng. Trạm cấp một vật và dừng sau khi robot gắp, đặt vào khay rồi về vị trí chờ. Nhật ký giữ các mốc theo thứ tự thực tế từ camera và encoder đến lập quỹ đạo, điều khiển khớp, đồng tốc, gắp và thả. Chọn một mốc hoặc dùng nút lùi và tiến để đọc lại mã sau khi mô phỏng dừng.
 
-Khung mã đọc trực tiếp từ `dist/simulation.mjs` và hiển thị số dòng. Ví dụ, trong bước xác nhận gắp, đối chiếu điều kiện `aligned` với sai số bắt gắp đang hiển thị. Có thể thêm `#code` vào địa chỉ cục bộ để mở thẳng mục này.
+Khung **Toàn bộ mã** đọc trực tiếp tệp `dist/simulation.mjs` và hiển thị số dòng. Khi bật **Theo dõi tự động**, các dòng liên quan đến mốc đang chạy được tô sáng. Có thể chuyển sang **Đoạn liên quan** để tập trung vào lệnh đang xem. Ví dụ ở mốc gắp, đối chiếu điều kiện `aligned` với sai số bắt gắp đang hiển thị. Thêm `#code` vào địa chỉ cục bộ để mở thẳng mục này.
 
 ### Teaching điểm–điểm và sửa chương trình
 
-Mở **Teaching & chương trình** khi trạm sẵn sàng hoặc tạm dừng ở pha chờ cấp vật. Cảnh 3D ở cạnh bảng điểm và trình soạn thảo.
+Mở **Teaching & chương trình** khi trạm sẵn sàng hoặc tạm dừng ở pha chờ cấp vật. Bảng bên phải cảnh 3D có trình soạn thảo, danh sách điểm, tín hiệu I/O và mã theo chu kỳ. Cụm phím chạy tay hỗ trợ từng khớp hoặc X, Y, Z, yaw. Nhấn một lần để tiến một bước, hoặc nhấn giữ để lặp bước. Từ bảng này có thể bấm **Chạy 1 chu kỳ** để ghi lại toàn bộ lượt gắp–đặt thực tế.
 
 1. Chọn **Chỉnh tay TCP** để đưa đầu gắp tới tư thế muốn lưu. Quay lại tab Teaching và bấm **Lưu TCP hiện tại**. Bạn cũng có thể nhập trực tiếp X, Y, Z (mm) và yaw (độ) rồi bấm **Lưu tọa độ**.
 2. Chọn một điểm trong bảng để chỉnh tọa độ hoặc bấm **Chạy tới điểm**. Các điểm có tên `P001`, `P002`, v.v. Thêm **Điểm mới** khi cần lưu một tư thế khác.
-3. Sửa các lệnh trong **Chương trình robot**, rồi bấm **Chạy chương trình** hoặc **Chạy từng lệnh**. Dòng hiện tại được tô sáng. Có thể tạm dừng, dừng ở tư thế hiện tại hoặc bật **Chạy lặp**.
+3. Sửa các lệnh trong **Chương trình robot**, rồi bấm **Chạy chương trình** hoặc **Chạy từng lệnh**. **Nạp mẫu** đưa vào chương trình diễn tập từ tư thế chờ, qua điểm gắp và điểm đặt, rồi về tư thế chờ. Dòng hiện tại được tô sáng. Có thể tạm dừng, dừng ở tư thế hiện tại hoặc bật **Chạy lặp**.
 
 ```text
 MOVJ P001 V=30

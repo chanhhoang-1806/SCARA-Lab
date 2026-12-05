@@ -1,10 +1,10 @@
-import { createSimulation, FAST_CYCLE_TIME, geometry } from './simulation.mjs?v=teaching-ptp';
+import { createSimulation, FAST_CYCLE_TIME, geometry } from './simulation.mjs?v=cycle-code';
 import { createTelemetry } from './telemetry.mjs';
 import { workspaceBounds } from './workspace.mjs';
 import { createPlanningPanel } from './planning-panel.mjs';
 import { createVisionPanel } from './vision-panel.mjs?v=reject-pusher';
-import { createCodeProgressPanel } from './code-progress.mjs?v=code-progress';
-import { createTeachingPanel } from './teaching-panel.mjs?v=teaching-ptp';
+import { createCodeProgressPanel } from './code-progress.mjs?v=cycle-code';
+import { createTeachingPanel } from './teaching-panel.mjs?v=cycle-code';
 
 const $ = (id) => document.getElementById(id);
 const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'buffered' });
@@ -21,8 +21,18 @@ const stage = $('view-stage');
 const viewCard = stage.closest('.view-card');
 const workcellGrid = viewCard.parentElement;
 const teachingViewport = $('teaching-viewport');
+const codeContent = $('code-content');
+const codeHome = codeContent.parentElement;
+const teachCycleHost = $('teach-cycle-host');
+const teachTabs = [...document.querySelectorAll('[data-teach-panel]')];
+const teachJogMode = $('teach-jog-mode');
+const teachJogPad = $('teach-jog-pad');
+const teachJogStatus = $('teach-jog-status');
+const teachJogButtons = [...teachJogPad.querySelectorAll('[data-teach-axis]')];
+const singleCycleButtons = [$('code-single'), $('teach-single')];
+const teachCycleToggle = $('teach-cycle-toggle');
 const startButton = $('start-pause');
-const startButtons = [startButton, $('stage-start'), $('code-start')];
+const startButtons = [startButton, $('stage-start'), $('code-start'), teachCycleToggle];
 const speed = $('belt-speed');
 const armSpeed = $('arm-speed');
 const armSpeedHelp = $('arm-speed-help');
@@ -110,6 +120,9 @@ let workspaceVisible = false;
 let lastFrame = null;
 let lastReadout = 0;
 let notice = '';
+let teachingMode = 'program';
+let jogDelay;
+let jogRepeat;
 
 function write(element, value) {
   if (element.textContent !== value) element.textContent = value;
@@ -182,6 +195,7 @@ function renderEvents() {
 }
 
 function overfeedBlock() {
+  if (state.codeCycle?.status === 'running') return 'Chờ chu kỳ đang ghi kết thúc trước khi chạy lô.';
   if (state.teaching) return 'Dừng chương trình Teaching trước khi chạy lô.';
   if (state.fault) return 'Khôi phục liên động trước khi chạy lô mới.';
   if (state.running || (state.liveFeed && !state.batchComplete)) return 'Chờ lô hiện tại hoàn tất để chạy lô mới.';
@@ -244,11 +258,13 @@ function renderOverfeed(active) {
 function renderUI() {
   const alarm = Boolean(state.fault);
   const bypassing = state.phase === 'bypass';
+  const tracingCycle = state.codeCycle?.status === 'running';
   const ready = !state.running && !state.teaching && !state.liveFeed && state.time < 1e-7 && !alarm;
   const canAdjustObstacles = ready || state.fault?.kind === 'buffer';
   const batchComplete = state.batchComplete && state.pendingProducts === 0;
   const overfeedActive = isOverfeedActive(state.overfeedPhase);
-  const inspect = !state.running && !state.teaching && !alarm && !state.vacuumOn && (!state.liveFeed || state.phase === 'feeding');
+  const inspect = !state.running && !state.teaching && !tracingCycle && !alarm && !state.vacuumOn
+    && (!state.liveFeed || state.phase === 'feeding');
   const status = alarm ? 'Đang liên động' : state.running ? 'Đang chạy'
     : state.teaching ? 'Teaching' : batchComplete ? 'Đã xong lô' : ready || state.batchComplete ? 'Sẵn sàng' : 'Tạm dừng';
   statePill.dataset.state = alarm ? 'fault' : state.running ? 'running' : ready ? 'ready' : 'paused';
@@ -271,6 +287,8 @@ function renderUI() {
     button.querySelector('use').setAttribute('href', state.running ? '#i-pause' : '#i-play');
     button.disabled = alarm || batchComplete || state.teaching;
   }
+  teachCycleToggle.hidden = !tracingCycle;
+  for (const button of singleCycleButtons) button.disabled = !sim.canStartCodeCycle();
   $('stage-start').hidden = !panels.teaching.hidden && !state.running;
   write($('control-description'), notice || (state.running
     ? (bypassing ? 'Băng tải đưa sản phẩm lỗi tới tay đẩy.' : 'Chu kỳ tự động đang chạy.')
@@ -293,7 +311,7 @@ function renderUI() {
   const bufferFlow = $('buffer-flow');
   if (bufferFlow.getAttribute('aria-label') !== flowDescription) bufferFlow.setAttribute('aria-label', flowDescription);
   write($('buffer-release-count'), 'Đã cấp qua chốt ' + format(state.bufferReleased) + ' vật');
-  bufferDemo.disabled = alarm || pauseAtCongestion || overfeedActive;
+  bufferDemo.disabled = alarm || tracingCycle || pauseAtCongestion || overfeedActive;
   rejectDemo.disabled = alarm || rejectDemoCount !== null || !(ready || batchComplete);
   const groupCondition = state.overfeedPhase === 'releasing' ? 'Chốt mở để cả nhóm cùng vào vùng gắp.'
     : state.overfeedPhase === 'sorting' ? (state.pickBeltSpeed < state.beltSpeed
@@ -309,7 +327,7 @@ function renderUI() {
     : 'Chu kỳ mục tiêu ' + format(FAST_CYCLE_TIME, 2) + ' s';
   write($('pick-cycle-info'), cycleInfo);
   speed.disabled = !ready;
-  armSpeed.disabled = alarm;
+  armSpeed.disabled = alarm || tracingCycle;
   mode.disabled = !ready;
   payload.disabled = !ready;
   if (document.activeElement !== speed || speed.disabled) {
@@ -338,7 +356,7 @@ function renderUI() {
   });
   $('fault-indicator').classList.toggle('alarm', alarm);
   write($('fault-indicator'), alarm ? 'Có cảnh báo' : 'Bình thường');
-  $('inject').disabled = alarm;
+  $('inject').disabled = alarm || tracingCycle;
   $('estop').disabled = alarm;
   $('acknowledge').disabled = !alarm && !state.pendingVacuum;
   $('fault-detail').hidden = !alarm;
@@ -375,11 +393,21 @@ function renderUI() {
   write($('singularity-status'), closeToSingularity ? 'Gần kỳ dị' : 'Jacobian đủ hạng');
   planner.render(state, canAdjustObstacles);
   vision.render(state, ready);
-  if (!panels.code.hidden) codeProgress.render(state, { phaseLabel: phase, notice });
+  if (!panels.code.hidden || (!panels.teaching.hidden && teachingMode === 'cycle')) {
+    codeProgress.render(state, { phaseLabel: phase, notice });
+  }
   if (!panels.teaching.hidden) {
     teaching.render();
     $('teach-estop').disabled = alarm;
     $('teach-recover').disabled = !alarm;
+    teachJogMode.disabled = !inspect;
+    for (const button of teachJogButtons) button.disabled = !inspect;
+    write($('teach-io-belt'), state.running ? 'Đang chạy' : 'Đang dừng');
+    write($('teach-io-camera'), state.camera ? (state.camera.accepted ? 'Đã nhận vật' : 'Sản phẩm lỗi') : 'Chờ vật');
+    write($('teach-io-buffer'), state.bufferSensor ? 'Có vật' : 'Trống');
+    write($('teach-io-vacuum'), state.vacuumOn ? 'Đang giữ vật' : 'Đã nhả');
+    write($('teach-io-reject'), state.rejectPusher > 0 ? 'Đang đẩy' : 'Sẵn sàng');
+    write($('teach-io-fault'), state.fault?.message ?? 'Bình thường');
   }
 }
 
@@ -404,6 +432,19 @@ function toggleRun() {
   refresh();
 }
 for (const button of startButtons) button.addEventListener('click', toggleRun);
+
+function startSingleCycle() {
+  pauseAtCongestion = false;
+  rejectDemoCount = null;
+  showOverviewAt = null;
+  notice = sim.startCodeCycle() ? '' : 'Đưa trạm về trạng thái sẵn sàng để chạy một chu kỳ.';
+  refresh();
+}
+$('code-single').addEventListener('click', startSingleCycle);
+$('teach-single').addEventListener('click', () => {
+  openTeachingMode('cycle');
+  startSingleCycle();
+});
 
 function addProducts() {
   notice = sim.addProducts(productCount.valueAsNumber) ? '' : 'Hãy nhập số lượng nguyên dương trong phạm vi cho phép.';
@@ -619,19 +660,97 @@ $('fullscreen').addEventListener('click', async () => {
   else if (stage.requestFullscreen) await stage.requestFullscreen().catch(() => {});
 });
 function openPanel(name) {
+  stopTeachJog();
   const inTeaching = name === 'teaching';
   if (inTeaching && viewCard.parentElement !== teachingViewport) teachingViewport.append(viewCard);
   if (!inTeaching && viewCard.parentElement !== workcellGrid) workcellGrid.prepend(viewCard);
   for (const [id, panel] of Object.entries(panels)) panel.hidden = name !== id;
+  mountCodeContent();
   for (const button of panelButtons) {
     const active = button.dataset.panel === name;
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
   }
+  scene?.setTeachingAxesVisible(inTeaching);
   if (!operationPanel.hidden || inTeaching) scene?.resize();
   refresh();
 }
 for (const button of panelButtons) button.addEventListener('click', () => openPanel(button.dataset.panel));
+
+function mountCodeContent() {
+  const host = !panels.teaching.hidden && teachingMode === 'cycle' ? teachCycleHost : codeHome;
+  if (codeContent.parentElement !== host) host.append(codeContent);
+}
+
+function openTeachingMode(name) {
+  teachingMode = name;
+  for (const button of teachTabs) {
+    const pane = button.dataset.teachPanel;
+    const selected = pane === name;
+    button.setAttribute('aria-pressed', String(selected));
+    $('teach-pane-' + pane).hidden = !selected;
+  }
+  mountCodeContent();
+  refresh();
+}
+for (const button of teachTabs) {
+  button.addEventListener('click', () => openTeachingMode(button.dataset.teachPanel));
+}
+
+function labelTeachJog() {
+  const axes = teachJogMode.value === 'tcp' ? ['X', 'Y', 'Z', 'Yaw'] : ['J1', 'J2', 'J3', 'J4'];
+  for (const button of teachJogButtons) {
+    const axis = axes[Number(button.dataset.teachAxis)];
+    const sign = Number(button.dataset.teachDirection) < 0 ? '−' : '+';
+    write(button.querySelector('span'), axis + ' ' + sign);
+  }
+}
+
+function stopTeachJog() {
+  clearTimeout(jogDelay);
+  clearInterval(jogRepeat);
+}
+
+function stepTeachJog(button) {
+  if (button.disabled || panels.teaching.hidden) return false;
+  const axis = Number(button.dataset.teachAxis);
+  const direction = Number(button.dataset.teachDirection);
+  const tcpMode = teachJogMode.value === 'tcp';
+  const step = direction * ((tcpMode ? axis < 3 : axis === 2) ? 0.005 : 5 * Math.PI / 180);
+  const before = state.events.at(-1);
+  const moved = tcpMode
+    ? sim.moveTcp(state.tcp.map((value, index) => index === axis ? value + step : value))
+    : sim.jog(axis, step);
+  const after = state.events.at(-1);
+  write(teachJogStatus, moved ? 'Đã cập nhật tư thế đầu gắp.'
+    : after !== before ? after.message : 'Trạm chưa sẵn sàng để chạy tay.');
+  refresh();
+  return moved;
+}
+
+teachJogMode.addEventListener('change', () => {
+  stopTeachJog();
+  labelTeachJog();
+  write(teachJogStatus, 'Bước chạy tay là 5 mm hoặc 5°.');
+});
+teachJogPad.addEventListener('pointerdown', (event) => {
+  const button = event.target.closest('button[data-teach-axis]');
+  if (!button || !event.isPrimary || event.button !== 0) return;
+  stopTeachJog();
+  if (!stepTeachJog(button)) return;
+  button.setPointerCapture(event.pointerId);
+  jogDelay = setTimeout(() => {
+    jogRepeat = setInterval(() => { if (!stepTeachJog(button)) stopTeachJog(); }, 125);
+  }, 300);
+});
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  teachJogPad.addEventListener(event, stopTeachJog);
+}
+window.addEventListener('blur', stopTeachJog);
+teachJogPad.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-teach-axis]');
+  if (button && event.detail === 0) stepTeachJog(button);
+});
 function openPlanner() {
   openPanel('engineering');
   $('planning').scrollIntoView({ block: 'start' });
@@ -662,8 +781,9 @@ $('download-trace').addEventListener('click', () => telemetry.download());
 
 async function loadView() {
   try {
-    const { createScene } = await import('./scene.mjs?v=autonomous-line');
+    const { createScene } = await import('./scene.mjs?v=cycle-code');
     scene = createScene($('scene-canvas'));
+    scene.setTeachingAxesVisible(!panels.teaching.hidden);
     setWorkspaceVisible(workspaceVisible);
     chooseView(selectedView);
     draw();
@@ -739,6 +859,7 @@ const teaching = createTeachingPanel({
     tcpJogInputs[0].focus({ preventScroll: true });
   },
 });
+labelTeachJog();
 useCurrentTcpPose();
 refresh();
 const mm = (meters, digits) => format(1000 * meters, digits);

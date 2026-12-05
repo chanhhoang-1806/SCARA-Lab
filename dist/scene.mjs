@@ -695,6 +695,21 @@ export function createScene(canvas) {
   const placedPieces = [makeWorkpiece(scene, materials), makeWorkpiece(scene, materials)];
   const rejectedPiece = makeWorkpiece(scene, materials);
   const updateObstaclePosts = makeObstaclePosts(scene);
+  const teachingAxes = new THREE.Group();
+  const axes = [
+    ['X', 0xff786b, new THREE.Vector3(1, 0, 0)],
+    ['Y', 0x61dca4, new THREE.Vector3(0, 0, -1)],
+    ['Z', 0x6db9ff, new THREE.Vector3(0, 1, 0)],
+  ];
+  const teachingLabels = axes.map(([name, color, direction]) => {
+    const axis = new THREE.ArrowHelper(direction, new THREE.Vector3(), 0.068, color, 0.014, 0.008);
+    const caption = label(name, 0.075, { size: 100, color: new THREE.Color(color).getStyle() });
+    caption.position.copy(direction).multiplyScalar(0.079);
+    teachingAxes.add(axis, caption);
+    return caption;
+  });
+  teachingAxes.visible = false;
+  scene.add(teachingAxes);
   let workspace;
 
   const view = {
@@ -713,6 +728,9 @@ export function createScene(canvas) {
     const offset = new THREE.Spherical(view.distance * aspectCorrection, view.polar, view.azimuth);
     camera.position.setFromSpherical(offset).add(view.focus);
     camera.lookAt(view.focus);
+    if (teachingAxes.visible) {
+      for (const caption of teachingLabels) caption.quaternion.copy(camera.quaternion);
+    }
     renderer.render(scene, camera);
   }
 
@@ -736,6 +754,10 @@ export function createScene(canvas) {
     render();
   }
 
+  function setTeachingAxesVisible(visible) {
+    teachingAxes.visible = visible;
+  }
+
   function resize() {
     const bounds = canvas.getBoundingClientRect();
     const width = Math.max(1, Math.round(bounds.width));
@@ -747,6 +769,9 @@ export function createScene(canvas) {
   }
 
   function update(state = {}) {
+    if (teachingAxes.visible && state.tcp) {
+      teachingAxes.position.set(state.tcp[0], state.tcp[2], -state.tcp[1]);
+    }
     updateObstaclePosts(state.obstacles);
     updateRejectStation(state.rejectPusher);
     const buffered = state.feedMode === 'buffered';
@@ -878,5 +903,5 @@ export function createScene(canvas) {
     renderer.dispose();
   }
 
-  return { update, setView, setWorkspaceVisible, resetView, resize, dispose };
+  return { update, setView, setWorkspaceVisible, setTeachingAxesVisible, resetView, resize, dispose };
 }

@@ -15,9 +15,21 @@ const stages = {
     label: 'Qua chốt', anchor: 'const distance = motion.travel * progress;', range: [5, 11], emphasis: 4,
     description: 'Chốt mở cho cả nhóm. Các vật dùng chung quãng đường dịch chuyển trên băng gắp.',
   },
+  encoder: {
+    label: 'Tính vị trí vật', anchor: 'const measuredX = x === undefined', range: [7, 5], emphasis: 2,
+    description: 'Hệ thống dùng số xung encoder và vị trí đã đo để cập nhật vị trí vật trên băng.',
+  },
   plan: {
     label: 'Quỹ đạo đón', anchor: 'let next = planProduct(baseSpeed, settings, conveyorSpeed);', range: [10, 7],
     description: 'Bộ lập quỹ đạo dùng tọa độ từ camera, xung encoder và tốc độ băng để tìm đường đến vật.',
+  },
+  control: {
+    label: 'Điều khiển robot', anchor: 'const effort = control(state.q, state.dq, integral, ref, state.mode, h,', range: [2, 12], emphasis: 3,
+    description: 'Bộ điều khiển tính lực và mô-men từ trạng thái hiện tại và quỹ đạo tham chiếu.',
+  },
+  approach: {
+    label: 'Tiếp cận vật', anchor: "if (state.phase === 'approach') traceCodeStep('approach');", range: [4, 6],
+    description: 'Mẫu quỹ đạo đưa đầu gắp đến vật. Bộ mô phỏng ghi mốc khi vào pha tiếp cận.',
   },
   tracking: {
     label: 'Đồng tốc', anchor: 'const q = inverseKinematics(conveyorPose(speed, t, plan.source), trackingStart, elbow);', range: [8, 8], emphasis: 2,
@@ -27,9 +39,21 @@ const stages = {
     label: 'Gắp vật', anchor: 'const aligned = state.captureError < 0.004', range: [5, 13], emphasis: 2,
     description: 'Giác hút giữ vật sau khi sai số vị trí, vận tốc và góc nằm trong giới hạn kiểm tra.',
   },
+  transfer: {
+    label: 'Chuyển đến khay', anchor: "if (state.phase === 'transfer' && state.vacuumOn) traceCodeStep('transfer');", range: [5, 6],
+    description: 'Bộ mô phỏng ghi mốc chuyển đến khay khi tay gắp vẫn đang giữ vật.',
+  },
   place: {
-    label: 'Đặt vào khay', anchor: 'state.bins[state.camera.color] += 1;', range: [8, 8],
+    label: 'Đặt vào khay', anchor: 'state.placed += 1;', range: [12, 6], emphasis: 2,
     description: 'Robot nhả vật, kiểm tra vị trí và hướng đặt rồi cập nhật bộ đếm của khay nhận.',
+  },
+  retreat: {
+    label: 'Về vị trí chờ', anchor: "if (state.phase === 'retreat') traceCodeStep('retreat');", range: [7, 6],
+    description: 'Bộ mô phỏng chuyển sang pha thu tay theo quỹ đạo trở về vị trí chờ.',
+  },
+  finish: {
+    label: 'Hoàn tất', anchor: 'state.batchComplete = true;', range: [8, 8], emphasis: 2,
+    description: 'Khi tay đã về tư thế chờ và băng tải đã hết vật, mô phỏng kết thúc lượt chạy.',
   },
   reject: {
     label: 'Loại vật lỗi', anchor: 'state.rejectPusher = outward * (1 - inward);', range: [5, 12], emphasis: 5,
@@ -51,8 +75,8 @@ const singleGate = {
 };
 
 const movementStages = {
-  transit: 'plan', approach: 'plan', tracking: 'tracking', lift: 'pick',
-  transfer: 'pick', lower: 'place', release: 'place', retreat: 'place',
+  transit: 'approach', approach: 'approach', tracking: 'tracking', lift: 'pick',
+  transfer: 'pick', lower: 'place', release: 'place', retreat: 'retreat',
 };
 
 function recentScan(state) {
@@ -64,6 +88,9 @@ function recentScan(state) {
 export function selectCodeStage(state) {
   if (state.fault) return 'safety';
   if (state.jogging) return 'manual';
+  const trace = state.codeCycle;
+  const latest = trace?.steps?.at(-1)?.stage;
+  if (Object.hasOwn(stages, latest) && (trace.status === 'running' || state.elapsed === trace.finishedAt)) return latest;
   if (state.batchComplete || state.phase === 'ready') return 'idle';
   if (state.phase === 'bypass' || state.rejectPusher > 0) return 'reject';
   if (state.overfeedPhase === 'releasing' || state.bufferFeedPhase === 'pushing') return 'gate';
@@ -124,13 +151,22 @@ export function createCodeProgressPanel() {
   const progressText = $('cycle-progress');
   const stageList = $('stages');
   const follow = $('follow');
+  const sourceMode = $('source-mode');
   const sourceLabel = $('source-label');
   const source = $('source');
   const code = $('lines');
   const description = $('description');
   const events = $('events');
+  const timeline = $('cycle-steps');
+  const timelineStatus = $('cycle-trace-status');
+  const previousStep = $('prev-step');
+  const nextStep = $('next-step');
   const buttons = {};
   let snippets;
+  let sourceLines = [];
+  let fullRows;
+  let highlightedRows = [];
+  let displayedMode;
   let sourceStatus = 'idle';
   let current = 'idle';
   let selected = 'idle';
@@ -138,40 +174,62 @@ export function createCodeProgressPanel() {
   let selectedSingle = false;
   let renderedSource;
   let previousEvents = [];
+  let currentTrace;
+  let timelineButtons = [];
+  let selectedStepIndex = -1;
+  let visibleStepIndex = -1;
+
+  function codeRow(number, text) {
+    const row = document.createElement('span');
+    row.className = 'trace-code-line';
+    const lineNumber = document.createElement('span');
+    lineNumber.className = 'trace-code-number';
+    lineNumber.setAttribute('aria-hidden', 'true');
+    lineNumber.textContent = String(number);
+    const sourceText = document.createElement('span');
+    sourceText.className = 'trace-code-text';
+    sourceText.textContent = text || ' ';
+    row.append(lineNumber, sourceText);
+    return row;
+  }
 
   function renderSource() {
     const key = selectedSingle ? 'singleGate' : selected;
+    const mode = sourceMode?.value === 'excerpt' ? 'excerpt' : 'full';
     write(description, selectedSingle ? singleGate.description : stages[selected].description);
-    const revision = `${sourceStatus}:${key}`;
+    const revision = `${sourceStatus}:${mode}:${key}`;
     if (revision === renderedSource) return;
     renderedSource = revision;
 
     const snippet = snippets?.[key];
-    write(sourceLabel, snippet ? `simulation.mjs · dòng ${snippet.anchorLine}` : 'simulation.mjs');
-    if (!snippet) {
+    write(sourceLabel, snippet ? `simulation.mjs · dòng ${snippet.anchorLine} / ${sourceLines.length}` : 'simulation.mjs');
+    if (sourceStatus !== 'ready' || (mode === 'excerpt' && !snippet)) {
       const message = sourceStatus === 'error' ? 'Không đọc được tệp simulation.mjs.'
         : sourceStatus === 'ready' ? 'Không tìm thấy đoạn mã của giai đoạn này.' : 'Đang tải mã nguồn…';
       write(code, message);
+      displayedMode = undefined;
       return;
     }
 
-    const fragment = document.createDocumentFragment();
-    for (const { number, text, highlighted } of snippet.lines) {
-      const row = document.createElement('span');
-      row.className = highlighted ? 'trace-code-line is-highlighted' : 'trace-code-line';
-      const lineNumber = document.createElement('span');
-      lineNumber.className = 'trace-code-number';
-      lineNumber.setAttribute('aria-hidden', 'true');
-      lineNumber.textContent = String(number);
-      const sourceText = document.createElement('span');
-      sourceText.className = 'trace-code-text';
-      sourceText.textContent = text || ' ';
-      row.append(lineNumber, sourceText);
-      fragment.append(row);
+    for (const row of highlightedRows) row.classList.remove('is-highlighted');
+    const marked = snippet?.lines.filter((line) => line.highlighted) ?? [];
+    if (mode === 'full') {
+      fullRows ??= sourceLines.map((text, index) => codeRow(index + 1, text));
+      if (displayedMode !== mode) code.replaceChildren(...fullRows);
+      highlightedRows = marked.map((line) => fullRows[line.number - 1]);
+      const anchor = highlightedRows[0];
+      if (anchor && source.clientHeight > 0) {
+        const viewportTop = source.getBoundingClientRect().top;
+        source.scrollTop += anchor.getBoundingClientRect().top - viewportTop - source.clientHeight * 0.28;
+      }
+    } else {
+      const rows = snippet.lines.map(({ number, text }) => codeRow(number, text));
+      code.replaceChildren(...rows);
+      highlightedRows = marked.map((line) => rows[line.number - snippet.lines[0].number]);
+      source.scrollTop = 0;
     }
-    code.replaceChildren(fragment);
-    source.scrollTop = 0;
-    source.scrollLeft = 0;
+    for (const row of highlightedRows) row.classList.add('is-highlighted');
+    displayedMode = mode;
   }
 
   async function loadSource() {
@@ -179,8 +237,10 @@ export function createCodeProgressPanel() {
     try {
       const result = await fetch(new URL('./simulation.mjs', import.meta.url), { cache: 'no-cache' });
       if (!result.ok) throw new Error('Could not load simulation.mjs');
-      snippets = buildCodeSnippets(await result.text());
-      sourceStatus = Object.keys(snippets).length ? 'ready' : 'error';
+      const text = await result.text();
+      sourceLines = text.split(/\r?\n/u);
+      snippets = buildCodeSnippets(text);
+      sourceStatus = text ? 'ready' : 'error';
     } catch {
       sourceStatus = 'error';
     }
@@ -202,6 +262,85 @@ export function createCodeProgressPanel() {
     selectedSingle = key === 'gate' && currentSingle;
   }
 
+  function renderTimelineSelection() {
+    const index = follow.checked ? timelineButtons.length - 1 : selectedStepIndex;
+    if (index !== visibleStepIndex) {
+      const before = timelineButtons[visibleStepIndex];
+      if (before) {
+        before.removeAttribute('aria-current');
+        before.setAttribute('aria-pressed', 'false');
+      }
+      const active = timelineButtons[index];
+      if (active) {
+        active.setAttribute('aria-current', 'step');
+        active.setAttribute('aria-pressed', 'true');
+      }
+      visibleStepIndex = index;
+    }
+    if (previousStep) previousStep.disabled = timelineButtons.length === 0 || index === 0;
+    if (nextStep) nextStep.disabled = timelineButtons.length === 0 || index === timelineButtons.length - 1;
+  }
+
+  function selectTimelineStep(index) {
+    const step = currentTrace?.steps[index];
+    if (!step || !Object.hasOwn(stages, step.stage)) return;
+    follow.checked = false;
+    selectedStepIndex = index;
+    selectStage(step.stage);
+    if (step.stage === 'gate') selectedSingle = true;
+    renderSelection();
+    renderTimelineSelection();
+  }
+
+  function syncTimeline(trace, running) {
+    if (!timeline || !timelineStatus) return;
+    if (trace !== currentTrace) {
+      currentTrace = trace;
+      timelineButtons = [];
+      visibleStepIndex = selectedStepIndex = -1;
+      timeline.replaceChildren();
+      if (trace) follow.checked = true;
+    }
+    if (!trace?.steps.length && !timeline.firstElementChild) {
+      const item = document.createElement('li');
+      item.className = 'event-placeholder';
+      item.textContent = 'Bấm Chạy 1 chu kỳ để ghi lại các bước.';
+      timeline.append(item);
+    }
+    if (trace?.steps.length > timelineButtons.length) {
+      if (timelineButtons.length === 0) timeline.replaceChildren();
+      for (let index = timelineButtons.length; index < trace.steps.length; index += 1) {
+        const step = trace.steps[index];
+        const item = document.createElement('li');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'trace-cycle-step';
+        button.setAttribute('aria-pressed', 'false');
+        const title = document.createElement('span');
+        title.textContent = `${index + 1}. ${stages[step.stage]?.label ?? step.stage}`;
+        const stamp = document.createElement('time');
+        stamp.textContent = `${format(step.time, 3)} s`;
+        button.append(title, stamp);
+        button.addEventListener('click', () => selectTimelineStep(index));
+        item.append(button);
+        timeline.append(item);
+        timelineButtons.push(button);
+      }
+    }
+    const total = trace ? trace.steps.length : 0;
+    let summary = 'Chưa ghi chu kỳ.';
+    if (trace?.status === 'complete') {
+      summary = `${total} mốc · Hoàn tất sau ${format(trace.finishedAt - trace.startedAt, 3)} s.`;
+      if (Number.isFinite(trace.motionDuration)) summary += ` Tay gắp ${format(trace.motionDuration, 2)} s.`;
+    } else if (trace?.status === 'failed') {
+      summary = `${total} mốc · ${trace.message || 'Chu kỳ kết thúc sớm.'}`;
+    } else if (trace) {
+      summary = `${total} mốc · ${running ? 'Đang ghi một chu kỳ.' : 'Đã tạm dừng.'}`;
+    }
+    write(timelineStatus, summary);
+    renderTimelineSelection();
+  }
+
   const controls = document.createDocumentFragment();
   for (const [key, stage] of Object.entries(stages)) {
     const button = document.createElement('button');
@@ -210,8 +349,10 @@ export function createCodeProgressPanel() {
     button.textContent = stage.label;
     button.addEventListener('click', () => {
       follow.checked = false;
+      selectedStepIndex = -1;
       selectStage(key);
       renderSelection();
+      renderTimelineSelection();
     });
     buttons[key] = button;
     controls.append(button);
@@ -219,10 +360,18 @@ export function createCodeProgressPanel() {
   stageList.replaceChildren(controls);
 
   follow.addEventListener('change', () => {
-    if (!follow.checked) return;
-    selectStage(current);
-    renderSelection();
+    selectedStepIndex = follow.checked ? -1 : visibleStepIndex;
+    if (follow.checked) {
+      selectStage(current);
+      renderSelection();
+    }
+    renderTimelineSelection();
   });
+  sourceMode?.addEventListener('change', renderSource);
+  previousStep?.addEventListener('click', () => {
+    selectTimelineStep(visibleStepIndex < 0 ? timelineButtons.length - 1 : visibleStepIndex - 1);
+  });
+  nextStep?.addEventListener('click', () => selectTimelineStep(visibleStepIndex + 1));
 
   function renderEvents(log) {
     const recent = log?.slice(-6).reverse() ?? [];
@@ -245,10 +394,12 @@ export function createCodeProgressPanel() {
 
   function render(state, { phaseLabel, notice } = {}) {
     if (sourceStatus === 'idle') void loadSource();
+    const newTrace = state.codeCycle !== currentTrace;
+    syncTimeline(state.codeCycle, state.running);
     const nextStage = selectCodeStage(state);
     const inGroup = ['filling', 'releasing', 'sorting'].includes(state.overfeedPhase);
     const nextSingle = state.feedMode === 'buffered' && !inGroup;
-    const selectionChanged = current !== nextStage || currentSingle !== nextSingle || renderedSource === undefined;
+    const selectionChanged = newTrace || current !== nextStage || currentSingle !== nextSingle || renderedSource === undefined;
     current = nextStage;
     currentSingle = nextSingle;
     if (follow.checked) selectStage(current);
