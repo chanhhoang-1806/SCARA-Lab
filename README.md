@@ -33,6 +33,12 @@ Máy chủ thử cổng **8082**, rồi **8765**, rồi tự chọn một cổng
 
 Nếu gặp lỗi ở cổng 8082, để trình khởi động tự chọn cổng và dùng địa chỉ in sau `SCARA Lab:`. Có thể chỉ định cổng khác bằng `python -X utf8 serve.py 8083 --open`. Nhấn **Ctrl+C** để dừng máy chủ. Địa chỉ `127.0.0.1` dùng để mở phiên chạy trên chính máy đó. Người khác có thể tải cùng bộ ZIP để chạy trên máy của họ.
 
+### Chạy tay theo tọa độ TCP
+
+Trong **Vận hành → Chạy tay theo tọa độ TCP**, nhập **X, Y, Z** theo milimét và **góc yaw** theo độ trong hệ trục đế. Bấm **Lấy tọa độ hiện tại** để điền tư thế đang hiển thị, rồi đổi các giá trị cần thử. Ví dụ ở tư thế chờ mặc định, nhập **285 mm, −130 mm, 225 mm, 0°** và bấm **Di chuyển đến tọa độ**.
+
+Robot dùng động học ngược để tìm góc khớp tương ứng, giữ nhánh khuỷu hiện tại và kiểm tra đường đi trước khi cập nhật tư thế. Mục này hoạt động khi trạm sẵn sàng hoặc tạm dừng chờ cấp vật. Muốn chỉnh riêng J1–J4, dùng các nút ở mục **Chạy tay theo khớp** ngay phía trên.
+
 ## 2. Các phép thử trình diễn
 
 | Phép thử | Thao tác | Dấu hiệu cần quan sát |
@@ -227,7 +233,7 @@ Trong ca 24 vật, tay đẩy loại sản phẩm số **8, 16 và 24**. Năng s
 
 Phép thử ùn tắc giữ sáu vật trước chốt và 12 vật chờ cấp. Sau khi chạy tiếp, cả 18 vật được gắp. Phép thử dừng khẩn giữa hành trình đẩy cho kết quả hai vật vào khay đạt, một vật vào khay lỗi và không bỏ lỡ.
 
-Có thể chạy bộ **41 kiểm thử JavaScript** trong thư mục dự án bằng `node --test`. Bộ kiểm thử bao phủ động học, quỹ đạo đón vật, ảnh giả lập, vùng đệm, xử lý nhiều vật, tay đẩy và thống kê cuối lô.
+Có thể chạy **bộ kiểm thử JavaScript** trong thư mục dự án bằng `node --test`. Bộ kiểm thử bao phủ động học, chạy tay theo tọa độ, quỹ đạo đón vật, ảnh giả lập, vùng đệm, xử lý nhiều vật, tay đẩy và thống kê cuối lô.
 
 **Khi bảo vệ đồ án**, có thể dùng phép thử nhiều vật để giải thích cách trạm tự xử lý một lô. Chỉ số **Đồng thời vùng gắp** xác nhận có nhiều vật trên băng. Bộ đếm từng khay cho biết kết quả phân loại. Bật **Nhận dạng và căn hướng q4** để đối chiếu góc vật trong ảnh, góc đầu gắp lúc tiếp xúc và hướng chuẩn khi đặt.
 

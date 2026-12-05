@@ -1,4 +1,4 @@
-import { createSimulation, FAST_CYCLE_TIME, geometry } from './simulation.mjs?v=autonomous-line';
+import { createSimulation, FAST_CYCLE_TIME, geometry } from './simulation.mjs?v=cartesian-jog';
 import { createTelemetry } from './telemetry.mjs';
 import { workspaceBounds } from './workspace.mjs';
 import { createPlanningPanel } from './planning-panel.mjs';
@@ -34,6 +34,13 @@ const payload = $('payload');
 const statePill = $('system-state');
 const steps = [...$('pipeline').children];
 const jogButtons = [...document.querySelectorAll('[data-axis]')];
+const tcpJogForm = $('tcp-jog-form');
+const tcpJogInputs = ['x', 'y', 'z', 'yaw'].map((axis) => $('tcp-jog-' + axis));
+const tcpJogMove = $('tcp-jog-move');
+const tcpJogCurrent = $('tcp-jog-current');
+const tcpJogStatus = $('tcp-jog-status');
+const tcpJogActual = $('tcp-jog-actual');
+const tcpJogScale = [1000, 1000, 1000, 180 / Math.PI];
 const viewButtons = [...document.querySelectorAll('[data-view]')];
 const workspaceButton = $('workspace-toggle');
 const showWorkspace = $('show-workspace');
@@ -341,6 +348,11 @@ function renderUI() {
   renderEvents();
 
   jogButtons.forEach((button) => { button.disabled = !inspect; });
+  for (const input of tcpJogInputs) input.disabled = !inspect;
+  tcpJogMove.disabled = !inspect;
+  tcpJogCurrent.disabled = !inspect;
+  const [tcpX, tcpY, tcpZ, tcpYaw] = state.tcp.map((value, axis) => format(value * tcpJogScale[axis], 1));
+  write(tcpJogActual, `${tcpX} / ${tcpY} / ${tcpZ} mm · ${tcpYaw}°`);
   state.q.forEach((angle, axis) => {
     const value = axis === 2 ? 1000 * angle : 180 * angle / Math.PI;
     write($('joint-' + axis), format(value, 1) + (axis === 2 ? ' mm' : '°'));
@@ -464,6 +476,8 @@ $('reset').addEventListener('click', () => {
   lastFrame = null;
   telemetry.clear();
   $('download-trace').disabled = true;
+  useCurrentTcpPose();
+  showTcpJogStatus('');
   refresh();
 });
 
@@ -516,6 +530,39 @@ $('jog-controls').addEventListener('click', (event) => {
   } else {
     write($('jog-help'), 'Bước chạy tay 5° hoặc 5 mm cho khớp trượt.');
   }
+  refresh();
+});
+
+function useCurrentTcpPose() {
+  tcpJogInputs.forEach((input, axis) => {
+    input.value = Number((state.tcp[axis] * tcpJogScale[axis]).toFixed(3));
+  });
+}
+
+function showTcpJogStatus(message, kind = '') {
+  tcpJogStatus.dataset.state = kind;
+  write(tcpJogStatus, message);
+}
+
+tcpJogCurrent.addEventListener('click', () => {
+  useCurrentTcpPose();
+  showTcpJogStatus('Đã điền tọa độ hiện tại vào các ô.');
+});
+tcpJogForm.addEventListener('input', () => showTcpJogStatus(''));
+tcpJogForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (tcpJogMove.disabled) return;
+  const pose = tcpJogInputs.map((input, axis) => input.valueAsNumber / tcpJogScale[axis]);
+  if (!pose.every(Number.isFinite)) {
+    showTcpJogStatus('Nhập đủ X, Y, Z và góc đầu gắp.', 'error');
+    return;
+  }
+  const latest = state.events.at(-1);
+  const moved = sim.moveTcp(pose);
+  const result = state.events.at(-1);
+  const reason = result !== latest ? result?.message : null;
+  showTcpJogStatus(moved ? 'Đã cập nhật vị trí và góc đầu gắp.'
+    : reason ?? 'Trạm chưa cho phép chỉnh tay.', moved ? 'success' : 'error');
   refresh();
 });
 
@@ -657,6 +704,7 @@ const planner = createPlanningPanel({
   },
 });
 const vision = createVisionPanel({ onConfigure: reconfigure });
+useCurrentTcpPose();
 refresh();
 const mm = (meters, digits) => format(1000 * meters, digits);
 const limitsText = (min, minDigits, max, maxDigits) => mm(min, minDigits) + '–' + mm(max, maxDigits) + ' mm';

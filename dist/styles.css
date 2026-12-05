@@ -326,6 +326,21 @@ select { display: block; width: 100%; appearance: none; min-height: 37px; border
 .jog-axis button { display: inline-flex; align-items: center; justify-content: center; width: 29px; height: 29px; padding: 0; border: 1px solid #ccdadd; color: #2c4c61; background: #fff; border-radius: 5px; font-size: 1.1rem; font-weight: 660; }
 .jog-axis button + button { margin-left: 3px; }
 .jog-axis button:hover:not(:disabled) { background: #e4eef3; }.jog-axis button:disabled { opacity: .5; }
+.tcp-jog-head { flex-wrap: wrap; }
+.tcp-jog-readback { min-width: 0; margin: 0; color: #355261; }
+.tcp-jog-readback dt { font-size: .76rem; }
+.tcp-jog-readback dd { margin: 3px 0 0; font-size: .85rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tcp-jog-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px 14px; padding: 0 17px 16px; }
+.tcp-jog-fields { min-width: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; }
+.tcp-jog-fields label { min-width: 0; display: grid; gap: 5px; font-size: .86rem; font-weight: 650; }
+.tcp-jog-fields input { width: 100%; min-width: 0; min-height: 37px; padding: 5px 9px; border: 1px solid #ccdadd; border-radius: 7px; background: #f9faf9; color: var(--navy); font-variant-numeric: tabular-nums; }
+.tcp-jog-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.tcp-jog-actions .button { min-height: 37px; flex: 0 1 auto; white-space: normal; }
+.tcp-jog-status { grid-column: 1 / -1; font-size: .85rem; color: var(--muted); line-height: 1.35; }
+.tcp-jog-status[data-state="success"] { color: #17614c; }
+.tcp-jog-status[data-state="error"] { color: #8f3333; }
+
+@media (max-width: 850px) { .tcp-jog-form { grid-template-columns: minmax(0, 1fr); } }
 
 .engineering-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .results-card, .workspace-card, .planning-card { grid-column: 1/-1; }
@@ -444,7 +459,8 @@ td { white-space: nowrap; }
   .readouts > div:nth-child(-n+2) { border-bottom: 1px solid var(--border); }
   .view-head, .card-head { padding-left: 12px; padding-right: 12px; }
   .overfeed-test { padding-inline: 12px; }
-  .card-body, .jog-grid { padding-left: 12px; padding-right: 12px; }
+  .card-body, .jog-grid, .tcp-jog-form { padding-left: 12px; padding-right: 12px; }
+  .tcp-jog-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stage-marker { left: 9px; top: 9px; font-size: .63rem; }
   .stage-action.button { left: 9px; top: 44px; }
   .stage-time { right: 9px; top: 9px; padding: 6px 8px; }.stage-time > span { font-size: .60rem; }.stage-time strong { font-size: 1.21rem; }

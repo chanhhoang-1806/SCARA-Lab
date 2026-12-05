@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#142332">
   <title>SCARA Lab · Dây chuyền gắp trên băng tải</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=charts-only">
+  <link rel="stylesheet" href="styles.css?v=cartesian-jog">
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -276,6 +276,26 @@
           <div class="jog-axis"><span>J4 <small>Cổ tay</small></span><strong id="joint-3">—</strong><div><button type="button" data-axis="3" data-direction="-1" aria-label="Giảm J4">−</button><button type="button" data-axis="3" data-direction="1" aria-label="Tăng J4">+</button></div></div>
         </div>
       </section>
+
+      <section class="card jog-card" aria-labelledby="tcp-jog-title">
+        <div class="card-head tcp-jog-head">
+          <div><h2 id="tcp-jog-title">Chạy tay theo tọa độ TCP</h2><p>Khi trạm sẵn sàng, nhập vị trí và góc xoay của đầu gắp trong hệ trục đế.</p></div>
+          <dl class="tcp-jog-readback"><dt>Tọa độ hiện tại · X / Y / Z / yaw</dt><dd id="tcp-jog-actual">—</dd></dl>
+        </div>
+        <form class="tcp-jog-form" id="tcp-jog-form">
+          <div class="tcp-jog-fields">
+            <label for="tcp-jog-x">X (mm)<input id="tcp-jog-x" type="number" step="any" required></label>
+            <label for="tcp-jog-y">Y (mm)<input id="tcp-jog-y" type="number" step="any" required></label>
+            <label for="tcp-jog-z">Z (mm)<input id="tcp-jog-z" type="number" step="any" required></label>
+            <label for="tcp-jog-yaw">Góc yaw (°)<input id="tcp-jog-yaw" type="number" step="any" required></label>
+          </div>
+          <div class="tcp-jog-actions">
+            <button type="submit" class="button primary" id="tcp-jog-move">Di chuyển đến tọa độ</button>
+            <button type="button" class="button secondary" id="tcp-jog-current">Lấy tọa độ hiện tại</button>
+          </div>
+          <p class="tcp-jog-status" id="tcp-jog-status" role="status" aria-live="polite"></p>
+        </form>
+      </section>
     </section>
 
     <section id="engineering-panel" hidden>
@@ -367,6 +387,6 @@
     </section>
     <footer class="footer"><span>SCARA LAB <span>·</span> Đồ án EE3065</span><span>Đơn vị hiển thị mm, độ và giây · Mô phỏng học tập</span></footer>
   </main>
-  <script type="module" src="app.mjs?v=autonomous-line"></script>
+  <script type="module" src="app.mjs?v=cartesian-jog"></script>
 </body>
 </html>

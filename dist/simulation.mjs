@@ -1622,7 +1622,8 @@ export function createSimulation(initial = {}) {
     if (Math.abs(speed - state.beltSpeed) > EPS || differsArmSpeed || differsPlanner || payload !== state.payload) {
       if (state.vacuumOn || state.fault || state.time > EPS) return false;
       const obstacles = obstaclePresets[obstaclePreset];
-      const keepPose = state.jogging || state.elapsed > EPS;
+      const wasJogging = state.jogging;
+      const keepPose = wasJogging || state.elapsed > EPS;
       if (keepPose && obstacleClearance(state.q, obstacles, geometry).distance < CLEARANCE_LIMIT) {
         log('guard', 'Tư thế hiện tại không đủ khoảng hở để đặt trụ này.', 'warn');
         return false;
@@ -1640,6 +1641,7 @@ export function createSimulation(initial = {}) {
       state.objective = objective;
       state.profile = profile;
       loadPlan(next, keepPose, false, alreadyRejected);
+      state.jogging = wasJogging;
       if (!next.bypass) log('recipe', next.plan ? 'Đã lập lại quỹ đạo theo thiết lập đã chọn.'
         : 'Chưa có nhánh khả thi cho thiết lập đã chọn.', next.plan ? 'info' : 'warn');
     }
@@ -1693,9 +1695,34 @@ export function createSimulation(initial = {}) {
     return true;
   }
 
+  function canMoveManually() {
+    return !state.running && !state.fault && !state.vacuumOn && (!state.liveFeed || state.phase === 'feeding');
+  }
+
+  function withinJogGuard(q) {
+    const [x, y, z] = forwardKinematics(q);
+    const lowBelt = x >= beltOutlet && x <= beltInlet && y >= 0.105 && y <= 0.195 && z < 0.113;
+    const lowTray = x >= 0.11 && x <= (state.visionEnabled ? 0.39 : 0.27) && y >= -0.25 && y <= -0.13 && z < 0.11;
+    return Math.abs(Math.sin(q[1])) >= SAFE_ELBOW && !lowBelt && !lowTray;
+  }
+
+  function applyManualPose(q) {
+    state.q = q.map((value, i) => clamp(value, lower[i], upper[i]));
+    state.dq = [...ZERO];
+    state.ddq = [...ZERO];
+    state.effort = [...ZERO];
+    state.jogging = true;
+    updateTelemetry(resting(state.q));
+    if (state.planning.selected === null && !state.liveFeed && state.phase !== 'bypass') {
+      const preview = planIntercept(state.beltSpeed, state.armSpeed, state.q, state);
+      state.planning = preview.planning;
+      state.comparisonMove = preview.plan?.comparisonMove ?? null;
+    }
+    return true;
+  }
+
   function jog(axis, delta) {
-    if (state.running || state.fault || state.vacuumOn || (state.liveFeed && state.phase !== 'feeding') || !Number.isInteger(axis)
-        || axis < 0 || axis > 3 || !Number.isFinite(delta) || !delta) return false;
+    if (!canMoveManually() || !Number.isInteger(axis) || axis < 0 || axis > 3 || !Number.isFinite(delta) || !delta) return false;
     const q = state.q.map((value, i) => i === axis ? value + delta : value);
     if (!inside(q)) {
       log('guard', 'Lệnh JOG vượt giới hạn cơ khí của khớp.', 'warn');
@@ -1718,30 +1745,53 @@ export function createSimulation(initial = {}) {
       }
       for (let i = 1; i <= 12; i += 1) {
         const step = state.q.map((value, j) => j === axis ? value + delta * i / 12 : value);
-        const [x, y, z] = forwardKinematics(step);
-        const lowBelt = x >= beltOutlet && x <= beltInlet && y >= 0.105 && y <= 0.195 && z < 0.113;
-        const lowTray = x >= 0.11 && x <= (state.visionEnabled ? 0.39 : 0.27) && y >= -0.25 && y <= -0.13 && z < 0.11;
-        if (Math.abs(Math.sin(step[1])) < SAFE_ELBOW || lowBelt || lowTray) {
+        if (!withinJogGuard(step)) {
           log('guard', 'Lệnh JOG bị chặn bởi vùng bảo vệ hoặc biên kỳ dị.', 'warn');
           return false;
         }
       }
     }
-    state.q = q.map((value, i) => clamp(value, lower[i], upper[i]));
-    state.dq = [...ZERO];
-    state.ddq = [...ZERO];
-    state.effort = [...ZERO];
-    state.jogging = true;
-    updateTelemetry(resting(state.q));
-    if (state.planning.selected === null && !state.liveFeed && state.phase !== 'bypass') {
-      const preview = planIntercept(state.beltSpeed, state.armSpeed, state.q, state);
-      state.planning = preview.planning;
-      state.comparisonMove = preview.plan?.comparisonMove ?? null;
+    return applyManualPose(q);
+  }
+
+  function moveTcp(pose) {
+    const reject = (message) => {
+      log('guard', message, 'warn');
+      return false;
+    };
+    if (!canMoveManually()) return reject('Trạm chưa sẵn sàng để chạy tay đầu gắp.');
+    if (!Array.isArray(pose) || pose.length !== 4 || ![...pose].every(Number.isFinite)) {
+      return reject('Nhập đầy đủ tọa độ X, Y, Z và góc đầu gắp.');
     }
-    return true;
+    const elbow = Math.sign(state.q[1]) || 1;
+    if (!inverseKinematics(pose, state.q, elbow)) {
+      return reject('Đích nằm ngoài vùng làm việc của nhánh khuỷu hiện tại.');
+    }
+
+    const start = forwardKinematics(state.q);
+    const delta = start.map((value, i) => pose[i] - value);
+    delta[3] = wrap(delta[3]);
+    const steps = Math.max(12, Math.ceil(Math.hypot(...delta.slice(0, 3)) / 0.002), Math.ceil(Math.abs(delta[3]) / 0.01));
+    let previous = state.q;
+    for (let i = 1; i <= steps; i += 1) {
+      const tcp = start.map((value, axis) => value + delta[axis] * i / steps);
+      const q = inverseKinematics(tcp, previous, elbow);
+      // A wrapped IK angle can be valid on paper while crossing a hard stop on the path.
+      if (!q || Math.abs(q[3] - previous[3]) > Math.PI) {
+        return reject('Đường đi của đầu gắp vượt tầm với hoặc giới hạn khớp.');
+      }
+      if (obstacleClearance(q, state.obstacles, geometry).distance < CLEARANCE_LIMIT) {
+        return reject('Đường đi của đầu gắp thiếu khoảng hở với trụ.');
+      }
+      if (state.guardEnabled && !withinJogGuard(q)) {
+        return reject('Đường đi của đầu gắp chạm vùng bảo vệ hoặc quá gần điểm kỳ dị.');
+      }
+      previous = q;
+    }
+    return applyManualPose(previous);
   }
 
   reset();
   return { state, tick, start, startAutoFeed, fillBufferForDemo, startOverfeedTest, startProduction,
-    pause, reset, configure, addProducts, inject, clearFault, jog };
+    pause, reset, configure, addProducts, inject, clearFault, jog, moveTcp };
 }

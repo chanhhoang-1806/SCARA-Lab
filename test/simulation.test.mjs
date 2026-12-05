@@ -825,6 +825,57 @@ test('manual jog enforces hard limits and optional singularity guard', () => {
   assert.ok(sim.start());
 });
 
+test('Cartesian jog reaches the entered TCP and starts automatic feeding from that pose', () => {
+  const sim = createSimulation({ visionEnabled: true, feedMode: 'buffered' });
+  const { state } = sim;
+  const elbow = Math.sign(state.q[1]);
+  const target = [0.285, -0.13, 0.225, Math.PI / 36];
+  const encoder = state.encoder;
+  assert.ok(sim.moveTcp(target));
+  state.tcp.forEach((value, axis) => close(value, target[axis]));
+  assert.equal(Math.sign(state.q[1]), elbow);
+  assert.equal(state.encoder, encoder);
+  assert.equal(state.running, false);
+  assert.ok(sim.configure({ speed: 0.10 }));
+  const position = [...state.q];
+  assert.ok(sim.startAutoFeed());
+  assert.deepEqual(state.q, position);
+  assert.equal(sim.moveTcp(target), false);
+  advance(sim, 5);
+  assert.ok(state.placed > 0);
+  assert.equal(state.fault, null);
+});
+
+test('Cartesian jog rejects unreachable targets and blocked paths without altering the pose', () => {
+  const sim = createSimulation();
+  const { state } = sim;
+  const position = [...state.q];
+  assert.equal(sim.moveTcp([0.46, 0, 0.22, 0]), false);
+  assert.equal(sim.moveTcp([0.4495, 0, 0.22, 0]), false);
+  assert.equal(sim.moveTcp([0.28, 0.14, 0.102, 0]), false);
+
+  const acrossWorkspaceHole = [-0.20, 0.10, 0.22, 0];
+  assert.ok(inverseKinematics(acrossWorkspaceHole, position, Math.sign(position[1])));
+  assert.equal(sim.moveTcp(acrossWorkspaceHole), false);
+  assert.deepEqual(state.q, position);
+  assert.match(state.events.at(-1).message, /Đường đi/);
+
+  assert.ok(sim.inject('estop'));
+  assert.equal(sim.moveTcp([0.285, -0.13, 0.225, 0]), false);
+  assert.deepEqual(state.q, position);
+});
+
+test('changing the recipe after a Cartesian jog keeps the manual starting pose', () => {
+  const sim = createSimulation({ visionEnabled: true, visionSeed: 3, feedMode: 'buffered' });
+  const { state } = sim;
+  const [x, y, z, yaw] = state.tcp;
+  assert.ok(sim.moveTcp([x, y, z - 0.005, yaw]));
+  const manualPose = [...state.q];
+  assert.ok(sim.configure({ speed: 0.05, obstaclePreset: 'two' }));
+  assert.ok(sim.startAutoFeed());
+  assert.deepEqual(state.q, manualPose);
+});
+
 test('the two feasible IK branches are compared by the requested independent costs', () => {
   const sim = createSimulation();
   const { state } = sim;
