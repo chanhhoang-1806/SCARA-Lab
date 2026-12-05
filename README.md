@@ -16,22 +16,20 @@ SCARA Lab mô phỏng một trạm tự động phân loại hàng trên băng t
 
 Trên Windows cần **Python 3.9 trở lên** và một trình duyệt hỗ trợ WebGL.
 
-1. Tải ZIP của kho mã và **giải nén toàn bộ** để giữ thư mục `dist/` cạnh tệp khởi động.
-2. Bấm đúp `Start-SCARA.bat`. Giữ cửa sổ lệnh mở trong lúc dùng.
-3. Mở **Vận hành → Phân loại theo lô**, nhập **Số vật** rồi bấm **Chạy sản xuất tự động**. Có thể bắt đầu với 12 vật.
-4. Để xem riêng đồ thị, bấm **Xem riêng đồ thị**. Đường dẫn `charts.html?run=1` trên cùng máy chủ chạy một lô mẫu riêng gồm 12 vật và cho phép xuất CSV.
+1. Tải ZIP của kho mã và **giải nén toàn bộ vào một thư mục mới** để giữ thư mục `dist/` cạnh tệp khởi động.
+2. Bấm đúp `Start-SCARA.bat` trong thư mục vừa giải nén. Python tạo và mở `SCARA-Lab-Mo-Truc-Tiep.html` từ chính các tệp của thư mục đó. Lần sau có thể bấm đúp tệp HTML đã tạo.
+3. Trên thanh trên cùng, chọn **Teaching & chương trình** để lưu điểm và sửa lệnh hoặc chọn **Code & tiến trình** để xem mã theo pha đang chạy.
+4. Để chạy thử dây chuyền, mở **Vận hành → Phân loại theo lô**, nhập **Số vật** rồi bấm **Chạy sản xuất tự động**. Nút **Xem riêng đồ thị** mở lô đồ thị mẫu 12 vật và có thể xuất CSV.
 
-Nếu muốn chạy từ terminal, mở terminal tại thư mục đã giải nén và dùng một trong các lệnh sau.
+Để khởi động bản HTML từ terminal, chạy lệnh sau trong thư mục đã giải nén.
 
 ```powershell
-python -X utf8 serve.py --open
+python -X utf8 serve.py --offline --open
 ```
 
-Máy chủ thử cổng **8082**, rồi **8765**, rồi tự chọn một cổng trống. Nếu trình duyệt chưa mở, sao chép địa chỉ in sau `SCARA Lab:`. Mỗi người chạy dự án sẽ mở địa chỉ `127.0.0.1` trên máy của mình. Để chọn cổng cụ thể, chạy `python serve.py 8083 --open`. Nhấn **Ctrl+C** để dừng máy chủ.
+Nếu muốn dùng máy chủ HTTP cục bộ, chạy `python -X utf8 serve.py --open` hoặc `Start-SCARA.bat 8083` để chọn cổng. Máy chủ mặc định thử **8082**, rồi **8765**, rồi tự chọn một cổng trống. Dùng địa chỉ máy chủ in ra để mở trang và nhấn **Ctrl+C** để dừng.
 
 Để xem dữ liệu của phiên 3D đang trình diễn, dùng thẻ **Đồ thị theo thời gian** ngay trong tab **Vận hành**. Thẻ này hiển thị vị trí, vận tốc, gia tốc và sai số bám. Nút **CSV** xuất dữ liệu phiên đó. Dữ liệu web được tính bởi bộ mô phỏng JavaScript, với tích phân RK4 và bước tối đa 2 ms. Các đồ thị MATLAB và Simscape được mở ở [mục 6](#6-cad-matlab-và-simscape).
-
-Nếu gặp lỗi ở cổng 8082, để trình khởi động tự chọn cổng và dùng địa chỉ in sau `SCARA Lab:`. Có thể chỉ định cổng khác bằng `python -X utf8 serve.py 8083 --open`. Nhấn **Ctrl+C** để dừng máy chủ. Địa chỉ `127.0.0.1` dùng để mở phiên chạy trên chính máy đó. Người khác có thể tải cùng bộ ZIP để chạy trên máy của họ.
 
 ### Chạy tay theo tọa độ TCP
 
@@ -62,7 +60,7 @@ END
 
 `MOVJ` đưa robot đến điểm dạy bằng nội suy theo khớp. `V` là tốc độ yêu cầu theo phần trăm, từ 1 đến 100. `WAIT` tính bằng giây. `END` kết thúc chương trình. Mô phỏng báo số dòng khi cú pháp hoặc tên điểm bị sai và kiểm tra giới hạn khớp cùng khoảng hở với trụ trước từng lệnh di chuyển. Các điểm và nội dung chương trình được lưu trong trình duyệt.
 
-Có thể đóng gói bản mở trực tiếp bằng `node build-offline.mjs` rồi bấm đúp `SCARA-Lab-Mo-Truc-Tiep.html`.
+Có thể tạo riêng tệp HTML bằng `python build_offline.py` hoặc `node build-offline.mjs` rồi bấm đúp `SCARA-Lab-Mo-Truc-Tiep.html`.
 
 ## 2. Các phép thử trình diễn
 
@@ -268,7 +266,7 @@ Các số đo trên thuộc mô hình mô phỏng với khâu cứng, ảnh đã
 
 | Tệp | Vai trò |
 |---|---|
-| `Start-SCARA.bat`, `serve.py` | Khởi động và phục vụ thư mục `dist/` trên máy người xem. |
+| `Start-SCARA.bat`, `serve.py`, `build_offline.py` | Mở bản HTML từ thư mục `dist/` và hỗ trợ chạy máy chủ HTTP cục bộ. |
 | `dist/index.html`, `dist/app.mjs` | Giao diện vận hành và kết nối các khối mô phỏng. |
 | `dist/simulation.mjs` | Động học, động lực học, điều khiển và chu kỳ đón vật. |
 | `dist/trajectory.mjs`, `dist/collision.mjs` | Nội suy quỹ đạo và kiểm tra khoảng hở quanh trụ. |
