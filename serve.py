@@ -28,12 +28,12 @@ class WebServer(ThreadingHTTPServer):
         super().server_bind()
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description="Chạy mô phỏng SCARA Lab trên máy.")
     parser.add_argument("port", type=int, nargs="?", help="Mặc định thử 8082, 8765 rồi chọn một cổng trống.")
     parser.add_argument("--open", action="store_true", help="Mở SCARA Lab trong trình duyệt.")
     parser.add_argument("--offline", action="store_true", help="Tạo bản HTML mở trực tiếp từ mã trong dist.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     project = Path(__file__).resolve().parent
     if args.offline:
         if args.port is not None:

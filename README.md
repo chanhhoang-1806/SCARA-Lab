@@ -14,18 +14,19 @@ SCARA Lab mô phỏng một trạm tự động phân loại hàng trên băng t
 
 ## 1. Chạy mô phỏng và mở đồ thị
 
-Trên Windows cần **Python 3.9 trở lên** và một trình duyệt hỗ trợ WebGL.
+Kho GitHub công khai cung cấp toàn bộ bản mô phỏng web. Mỗi người tải ZIP và chạy mô phỏng trên máy của mình bằng **Python 3.9 trở lên** và trình duyệt hỗ trợ WebGL. Trình khởi động dùng thư viện chuẩn Python.
 
-1. Tải ZIP của kho mã và **giải nén toàn bộ vào một thư mục mới** để giữ thư mục `dist/` cạnh tệp khởi động.
-2. Bấm đúp `Start-SCARA.bat` trong thư mục vừa giải nén. Python tạo và mở `SCARA-Lab-Mo-Truc-Tiep.html` từ chính các tệp của thư mục đó. Lần sau có thể bấm đúp tệp HTML đã tạo.
-3. Trên thanh trên cùng, chọn **Teaching & chương trình** để lưu điểm và sửa lệnh hoặc chọn **Code & tiến trình** để xem mã theo pha đang chạy.
-4. Để chạy thử dây chuyền, mở **Vận hành → Phân loại theo lô**, nhập **Số vật** rồi bấm **Chạy sản xuất tự động**. Nút **Xem riêng đồ thị** mở lô đồ thị mẫu 12 vật và có thể xuất CSV.
-
-Để khởi động bản HTML từ terminal, chạy lệnh sau trong thư mục đã giải nén.
+Chọn **Code → Download ZIP** và **giải nén toàn bộ vào một thư mục mới**. Mở terminal tại thư mục chứa `start_scara.py` và chạy lệnh sau.
 
 ```powershell
-python -X utf8 serve.py --offline --open
+python start_scara.py
 ```
+
+Nếu hệ thống dùng lệnh `python3`, chạy `python3 start_scara.py`. Trên Windows có thể bấm đúp `Start-SCARA.bat` để chạy cùng trình khởi động. Python tạo và mở `SCARA-Lab-Mo-Truc-Tiep.html` từ chính thư mục đã giải nén. Có thể mở lại tệp HTML này trực tiếp.
+
+- **Teaching & chương trình** lưu điểm TCP, sửa lệnh, chạy từng lệnh hoặc chạy lặp.
+- **Code & tiến trình** hiển thị mã theo pha và nhật ký khi mô phỏng chạy.
+- **Vận hành → Phân loại theo lô** chạy thử dây chuyền. Nút **Xem riêng đồ thị** mở lô đồ thị mẫu 12 vật và có thể xuất CSV.
 
 Nếu muốn dùng máy chủ HTTP cục bộ, chạy `python -X utf8 serve.py --open` hoặc `Start-SCARA.bat 8083` để chọn cổng. Máy chủ mặc định thử **8082**, rồi **8765**, rồi tự chọn một cổng trống. Dùng địa chỉ máy chủ in ra để mở trang và nhấn **Ctrl+C** để dừng.
 
@@ -266,7 +267,7 @@ Các số đo trên thuộc mô hình mô phỏng với khâu cứng, ảnh đã
 
 | Tệp | Vai trò |
 |---|---|
-| `Start-SCARA.bat`, `serve.py`, `build_offline.py` | Mở bản HTML từ thư mục `dist/` và hỗ trợ chạy máy chủ HTTP cục bộ. |
+| `start_scara.py`, `Start-SCARA.bat`, `serve.py`, `build_offline.py` | Khởi động Python, tạo bản HTML từ thư mục `dist/` và hỗ trợ chạy máy chủ HTTP cục bộ. |
 | `dist/index.html`, `dist/app.mjs` | Giao diện vận hành và kết nối các khối mô phỏng. |
 | `dist/simulation.mjs` | Động học, động lực học, điều khiển và chu kỳ đón vật. |
 | `dist/trajectory.mjs`, `dist/collision.mjs` | Nội suy quỹ đạo và kiểm tra khoảng hở quanh trụ. |

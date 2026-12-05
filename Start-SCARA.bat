@@ -4,6 +4,7 @@ set "PYTHONUTF8=1"
 set "PYTHONDONTWRITEBYTECODE=1"
 title SCARA Lab - Teaching va Code
 pushd "%~dp0" || exit /b 1
+if not exist "start_scara.py" goto extract_first
 if not exist "serve.py" goto extract_first
 if not exist "build_offline.py" goto extract_first
 if not exist "offline-loader.js" goto extract_first
@@ -42,7 +43,7 @@ if not defined SCARA_PYTHON (
   exit /b 1
 )
 if "%~1"=="" (
-  "%SCARA_PYTHON%" %SCARA_PY_ARGS% serve.py --offline --open
+  "%SCARA_PYTHON%" %SCARA_PY_ARGS% start_scara.py
 ) else (
   echo SCARA Lab - Nhan Ctrl+C de dung may chu.
   "%SCARA_PYTHON%" %SCARA_PY_ARGS% serve.py "%~1" --open
