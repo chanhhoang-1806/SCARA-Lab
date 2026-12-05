@@ -113,6 +113,7 @@ const smoothStep = (value) => value * value * (3 - 2 * value);
 const wrap = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
 const inside = (q) => q.every((value, i) => value >= lower[i] - EPS && value <= upper[i] + EPS);
 const angularTravel = (q, p) => Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]) + Math.abs(q[3] - p[3]);
+const validTcpPose = (pose) => Array.isArray(pose) && pose.length === 4 && [...pose].every(Number.isFinite);
 
 export function forwardKinematics([a, b, d, wrist]) {
   const ab = a + b;
@@ -585,7 +586,7 @@ export function createSimulation(initial = {}) {
       ? overfeed.pickBeltTravel : this.beltTravel; },
     get pickEncoder() { return Math.round(Math.abs(this.pickBeltTravel) / ENCODER_PITCH); },
     get bufferPusherX() { return bufferMotion ? bufferMotion.startX + bufferMotion.item.bufferTail + 0.005 : undefined; },
-    fault: null, jogging: false,
+    fault: null, jogging: false, teaching: false, teachingMoving: false,
     visionEnabled: initial.visionEnabled === true, visionSeed: (initial.visionSeed ?? 137) >>> 0,
     visionShape: 'mixed', bins: { cyan: 0, orange: 0 }, placedItems: [], placementError: null,
     get pendingVacuum() { return vacuumPending; },
@@ -632,6 +633,7 @@ export function createSimulation(initial = {}) {
   let nextPartId = 2;
   let integral = [...ZERO];
   let graspOffset = null;
+  let teachingMove = null;
 
   function isOverfeedActive() {
     return state.overfeedPhase !== null && state.overfeedPhase !== 'complete';
@@ -730,7 +732,7 @@ export function createSimulation(initial = {}) {
   }
 
   function addProducts(count) {
-    if (!Number.isSafeInteger(count) || count <= 0) return false;
+    if (state.teaching || !Number.isSafeInteger(count) || count <= 0) return false;
     const pending = state.pendingProducts + count;
     if (!Number.isSafeInteger(pending)) return false;
     if (isOverfeedActive()) {
@@ -793,7 +795,7 @@ export function createSimulation(initial = {}) {
 
   function startGroupBatch(count, production, defects) {
     if (!Number.isSafeInteger(count) || count < 2 || state.feedMode !== 'buffered' || !state.visionEnabled
-        || state.fault || state.running || (started && !state.batchComplete)) return false;
+        || state.fault || state.running || state.teaching || (started && !state.batchComplete)) return false;
     overfeed = { requested: 0, baseline: overfeedCounters(), peakBuffer: 0, peakPick: 0,
       lastReleasedGroup: 0, releaseGroups: 0, pickBeltTravel: 0, packedSince: null, motion: null,
       pickFrom: 0, pickSpeed: OVERFEED_PICK_SPEED, firstPartId: state.liveFeed ? nextPartId : state.workpiece.id, result: null,
@@ -1266,8 +1268,10 @@ export function createSimulation(initial = {}) {
     automaticFeed = false;
     started = false;
     hasPickCycle = false;
+    teachingMove = null;
     Object.assign(state, { running: false, elapsed: 0, cycle: 1, cycleCount: 0, picked: 0, placed: 0, rejected: 0,
       encoder: 0, beltTravel: 0, armSpeed, baseArmSpeed: armSpeed, pendingArmSpeed: null, fault: null, events: [],
+      teaching: false, teachingMoving: false,
       rejectPusher: 0, rejectEjected: 0, rejectTrayItem: null,
       bufferPusher: 0, bufferPusherY: objectStart[1], bufferReleased: 0,
       overfeedPhase: null,
@@ -1314,7 +1318,7 @@ export function createSimulation(initial = {}) {
   }
 
   function start() {
-    if (state.running || state.fault) return false;
+    if (state.running || state.fault || state.teaching) return false;
     if (fillBufferFirst && state.bufferCongested) fillBufferFirst = false;
     if (state.jogging && state.phase !== 'bypass' && state.phase !== 'feeding'
         && !(state.duration > 0 && state.time >= state.duration - EPS)) {
@@ -1360,6 +1364,7 @@ export function createSimulation(initial = {}) {
     state.fault = { kind, message, time: state.elapsed };
     state.running = false;
     pendingTime = 0;
+    if (state.teaching) endTeaching();
     log(kind, message, 'error');
   }
 
@@ -1581,7 +1586,7 @@ export function createSimulation(initial = {}) {
   }
 
   function configure(options = {}) {
-    if (!options || typeof options !== 'object') return false;
+    if (state.teaching || !options || typeof options !== 'object') return false;
     if (state.fault?.kind === 'buffer' && Object.keys(options).every((key) => ['obstaclePreset', 'objective', 'profile'].includes(key))) {
       const { obstaclePreset = state.obstaclePreset, objective = state.objective, profile = state.profile } = options;
       if (!Object.hasOwn(obstaclePresets, obstaclePreset) || !['travel', 'energy'].includes(objective)
@@ -1656,6 +1661,7 @@ export function createSimulation(initial = {}) {
   function inject(request) {
     const names = { 'e-stop': 'estop', emergency: 'estop', camera: 'reject', ng: 'reject' };
     const kind = names[request] ?? request;
+    if (state.teaching && kind !== 'estop') return false;
     if (kind === 'reject') {
       if (!captured && ['incoming', 'tracked'].includes(state.object.status)) {
         if (state.liveFeed) {
@@ -1696,7 +1702,7 @@ export function createSimulation(initial = {}) {
   }
 
   function canMoveManually() {
-    return !state.running && !state.fault && !state.vacuumOn && (!state.liveFeed || state.phase === 'feeding');
+    return !state.teaching && !state.running && !state.fault && !state.vacuumOn && (!state.liveFeed || state.phase === 'feeding');
   }
 
   function withinJogGuard(q) {
@@ -1760,7 +1766,7 @@ export function createSimulation(initial = {}) {
       return false;
     };
     if (!canMoveManually()) return reject('Trạm chưa sẵn sàng để chạy tay đầu gắp.');
-    if (!Array.isArray(pose) || pose.length !== 4 || ![...pose].every(Number.isFinite)) {
+    if (!validTcpPose(pose)) {
       return reject('Nhập đầy đủ tọa độ X, Y, Z và góc đầu gắp.');
     }
     const elbow = Math.sign(state.q[1]) || 1;
@@ -1791,7 +1797,82 @@ export function createSimulation(initial = {}) {
     return applyManualPose(previous);
   }
 
+  function beginTeaching() {
+    if (!canMoveManually() || !['ready', 'feeding'].includes(state.phase)) {
+      log('guard', 'Teaching khả dụng khi robot sẵn sàng hoặc đang dừng chờ cấp vật.', 'warn');
+      return false;
+    }
+    state.teaching = true;
+    return true;
+  }
+
+  function beginTeachingMove(pose, speedPercent = 50) {
+    if (!state.teaching || state.teachingMoving || state.fault) return false;
+    const reject = (message) => {
+      log('guard', message, 'warn');
+      return false;
+    };
+    if (!validTcpPose(pose)) return reject('Điểm đích cần đủ tọa độ X, Y, Z và góc yaw.');
+    if (!Number.isFinite(speedPercent) || speedPercent < 1 || speedPercent > 100) {
+      return reject('Tốc độ MOVJ phải nằm trong khoảng 1–100%.');
+    }
+
+    const from = state.q;
+    const elbow = Math.sign(from[1]) || 1;
+    const goal = inverseKinematics(pose, from, elbow);
+    if (!goal) return reject('Điểm đích vượt giới hạn làm việc của nhánh khuỷu hiện tại.');
+    const travel = goal.map((value, axis) => value - from[axis]);
+    const steps = Math.max(12, ...travel.map((value, axis) => Math.ceil(Math.abs(value) / (axis === 2 ? 0.002 : 0.01))));
+    // Rest-to-rest quintic interpolation follows this same joint-space segment.
+    for (let step = 0; step <= steps; step += 1) {
+      const q = from.map((value, axis) => value + travel[axis] * (step / steps));
+      if (obstacleClearance(q, state.obstacles, geometry).distance < CLEARANCE_LIMIT) {
+        return reject('Đường đi MOVJ thiếu khoảng hở với trụ.');
+      }
+      if (state.guardEnabled && !withinJogGuard(q)) {
+        return reject('Đường đi MOVJ chạm vùng bảo vệ hoặc quá gần điểm kỳ dị.');
+      }
+    }
+    if (travel.every((value) => Math.abs(value) <= EPS)) return true;
+
+    const rate = speedPercent / 100;
+    const duration = moveTime(0.22, rate, travel, false, rate);
+    teachingMove = { goal, duration, elapsed: 0, coefficients: polynomial(resting(from), resting(goal), duration) };
+    state.teachingMoving = true;
+    state.jogging = true;
+    return true;
+  }
+
+  function finishTeachingMove(pose) {
+    teachingMove = null;
+    state.teachingMoving = false;
+    applyManualPose(pose);
+  }
+
+  function tickTeaching(dt) {
+    if (!teachingMove || !Number.isFinite(dt) || dt <= 0) return false;
+    const move = teachingMove;
+    move.elapsed += dt;
+    if (move.elapsed >= move.duration) {
+      finishTeachingMove(move.goal);
+      return true;
+    }
+    const sample = evaluate(move.coefficients, move.elapsed, move.duration);
+    Object.assign(state, sample);
+    state.effort = generalizedEffort(sample.q, sample.dq, sample.ddq);
+    updateTelemetry(sample);
+    return true;
+  }
+
+  function endTeaching() {
+    if (!state.teaching) return false;
+    if (teachingMove) finishTeachingMove(state.q);
+    state.teaching = false;
+    return true;
+  }
+
   reset();
   return { state, tick, start, startAutoFeed, fillBufferForDemo, startOverfeedTest, startProduction,
-    pause, reset, configure, addProducts, inject, clearFault, jog, moveTcp };
+    pause, reset, configure, addProducts, inject, clearFault, jog, moveTcp,
+    beginTeaching, beginTeachingMove, tickTeaching, endTeaching };
 }

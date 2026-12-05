@@ -45,6 +45,25 @@ Mở tab **Code & tiến trình** trên thanh điều hướng. Bạn có thể 
 
 Khung mã đọc trực tiếp từ `dist/simulation.mjs` và hiển thị số dòng. Ví dụ, trong bước xác nhận gắp, đối chiếu điều kiện `aligned` với sai số bắt gắp đang hiển thị. Có thể thêm `#code` vào địa chỉ cục bộ để mở thẳng mục này.
 
+### Teaching điểm–điểm và sửa chương trình
+
+Mở **Teaching & chương trình** khi trạm sẵn sàng hoặc tạm dừng ở pha chờ cấp vật. Cảnh 3D ở cạnh bảng điểm và trình soạn thảo.
+
+1. Chọn **Chỉnh tay TCP** để đưa đầu gắp tới tư thế muốn lưu. Quay lại tab Teaching và bấm **Lưu TCP hiện tại**. Bạn cũng có thể nhập trực tiếp X, Y, Z (mm) và yaw (độ) rồi bấm **Lưu tọa độ**.
+2. Chọn một điểm trong bảng để chỉnh tọa độ hoặc bấm **Chạy tới điểm**. Các điểm có tên `P001`, `P002`, v.v. Thêm **Điểm mới** khi cần lưu một tư thế khác.
+3. Sửa các lệnh trong **Chương trình robot**, rồi bấm **Chạy chương trình** hoặc **Chạy từng lệnh**. Dòng hiện tại được tô sáng. Có thể tạm dừng, dừng ở tư thế hiện tại hoặc bật **Chạy lặp**.
+
+```text
+MOVJ P001 V=30
+WAIT 0.5
+MOVJ P002 V=60
+END
+```
+
+`MOVJ` đưa robot đến điểm dạy bằng nội suy theo khớp. `V` là tốc độ yêu cầu theo phần trăm, từ 1 đến 100. `WAIT` tính bằng giây. `END` kết thúc chương trình. Mô phỏng báo số dòng khi cú pháp hoặc tên điểm bị sai và kiểm tra giới hạn khớp cùng khoảng hở với trụ trước từng lệnh di chuyển. Các điểm và nội dung chương trình được lưu trong trình duyệt.
+
+Có thể đóng gói bản mở trực tiếp bằng `node build-offline.mjs` rồi bấm đúp `SCARA-Lab-Mo-Truc-Tiep.html`.
+
 ## 2. Các phép thử trình diễn
 
 | Phép thử | Thao tác | Dấu hiệu cần quan sát |
